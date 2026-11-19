@@ -187,4 +187,4 @@ dir.create("../Figures")
 ggsave("../Figures/Figure1.pdf", final_plot, width = 8.27, height = 8.27, scale = 2)
 
 #temporary: export violin markers
-ggsave("../Figures/vln_key_markers.pdf", violin_markers, scale = 2)
+ggsave("../Figures/vln_key_markers.pdf", violin_markers, width = 15, height = 11)
