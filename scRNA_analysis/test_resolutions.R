@@ -88,13 +88,13 @@ for(Resolution in resolutions[2:length(resolutions)]){
   #plot heatmap####
   gene_names <- seuratObj@assays$RNA@meta.data %>%
     rownames_to_column("rowname") %>%
-    select(rowname, annotated_name) %>%
+    select(rowname, cellranger_name) %>%
     deframe()
   
   plot <- DoHeatmap_plus(seuratObj, 
                          features = genes_to_plot,
                          feature_labels = gene_names,
-                         group.by = Resolution,
+                         group.by = c(Resolution, "pbm_day"),
                          group.colors = cluster_colors
   )
   
