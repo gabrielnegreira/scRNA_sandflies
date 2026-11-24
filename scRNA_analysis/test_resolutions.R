@@ -28,6 +28,7 @@ seuratObj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_proces
 
 
 #do different clusters####
+seuratObj <- FindClusters(seuratObj, resolution = seq(0, 1, by = 0.05), n.iter = 100, n.start = 100, random.seed = 0)
 
 #save clustree####
 clustree_plot <- clustree(seuratObj)

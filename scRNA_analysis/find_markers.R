@@ -30,11 +30,7 @@ seuratObj_path <- "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed
 out_dir <- "../outputs/scRNA/sandflies_analysis/Heatmaps/"
 
 ##set parameters####
-categories_to_group <- c("seurat_clusters", "assigned_morphotype", "atlas.stages.ident", "subcluster")
-
-#set outputs paths based on input object name####
-base_name <- gsub("_unprocessed|.rds", "", basename(seuratObj_path))
-out_seurat_name <- paste0(base_name, "_processed.rds")
+categories_to_group <- c("seurat_clusters", "assigned_morphotype", "atlas.stages.ident")
 
 ##fix issues with memory limit####
 library(future)
@@ -91,7 +87,7 @@ for(Category in categories_to_group){
   plot <- DoHeatmap_plus(seuratObj, 
                          features = genes_to_plot,
                          feature_labels = gene_names,
-                         group.by = Category,
+                         group.by = c(Category, "pbm_day"),
                          group.colors = seuratObj@misc[["colors"]]
   )
   

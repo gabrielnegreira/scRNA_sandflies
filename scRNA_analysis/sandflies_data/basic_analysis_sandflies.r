@@ -5,8 +5,8 @@ rm(list = ls(all.names = TRUE))
 gc()
 
 #set a seed
-future::plan(future::sequential)
-set.seed(1448145, kind = "L'Ecuyer-CMRG")
+#future::plan(future::sequential)
+#set.seed(123, kind = "L'Ecuyer-CMRG")
 
 #libraries####
 library(Seurat)

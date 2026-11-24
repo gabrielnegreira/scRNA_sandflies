@@ -34,8 +34,8 @@ seuratObj@misc$colors$pbm_day <- pbm_day_colors
 #seuratObj <- FindClusters(seuratObj, resolution = resolution_to_use)
 
 #get cluster markers
-cluster_markers <- xlsx::read.xlsx(paste0("../outputs/scRNA/sandflies_analysis/testing_different_resolutions/SCT_snn_res.", resolution_to_use, "_markers.xlsx"), sheetIndex = 1) %>%
-#cluster_markers <- xlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/Heatmaps/seurat_clusters_markers.xlsx", sheetIndex = 1) %>%
+#cluster_markers <- xlsx::read.xlsx(paste0("../outputs/scRNA/sandflies_analysis/testing_different_resolutions/SCT_snn_res.", resolution_to_use, "_markers.xlsx"), sheetIndex = 1) %>%
+cluster_markers <- xlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/Heatmaps/seurat_clusters_markers.xlsx", sheetIndex = 1) %>%
   mutate(feature_id = gsub("_", "-", seurat_id))
 
 #plot cluster umap####
@@ -206,8 +206,4 @@ dir.create("../Figures")
 ggsave("../Figures/Figure1.pdf", final_plot, width = 8.27, height = 8.27, scale = 2)
 
 #temporary: export violin markers
-<<<<<<< HEAD
-ggsave("../Figures/vln_key_markers.pdf", violin_markers, width = 15, height = 11)
-=======
-ggsave("../Figures/markers_violin.pdf", markers_violins, scale = 4)
->>>>>>> 7b1de73f58ea789446cbfb7a24ebc32c48c88373
+ggsave("../Figures/vln_key_markers.pdf", markers_violins, width = 15, height = 11)
