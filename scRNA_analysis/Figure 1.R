@@ -28,6 +28,7 @@ seuratObj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_proces
 #update colors
 seuratObj@misc$colors$assigned_morphotype <- morphotype_colors
 seuratObj@misc$colors$pbm_day <- pbm_day_colors
+seuratObj@misc$colors$seurat_clusters <- seurat_cluster_colors
 
 #temporary: choose a different resolution:
 #resolution_to_use <- 0.4
@@ -120,7 +121,38 @@ cluster_markers_plot <- DoHeatmap_plus(
   feature_labels_max_char = 50
 )
 
-#plot top 10 markers from Catta-Preta et al 2024####
+
+#plot sherp violin####
+
+#plot sherp ordered by expression
+sherp_id <- seuratObj[["RNA"]]@meta.data %>%
+  filter(grepl("sherp", cellranger_name)) %>%
+  rownames()
+
+to_plot <- FetchData(seuratObj, c(sherp_id, "seurat_clusters"), assay = "RNA") %>%
+  rownames_to_column("cell") %>%
+  pivot_longer(cols = -c(cell, seurat_clusters), names_to = "feature", values_to = "expression")
+
+cluster_order <- to_plot %>%
+  group_by(seurat_clusters, feature) %>%
+  summarise(mean_expression = mean(expression[which(expression != 0)])) %>%
+  arrange(mean_expression) %>%
+  pull(seurat_clusters) %>%
+  as.character()
+
+to_plot$seurat_clusters <- factor(to_plot$seurat_clusters, levels = cluster_order)
+
+sherp_violin <- to_plot %>%
+  group_by(seurat_clusters, feature) %>%
+  ggplot(aes(x = seurat_clusters, y = expression, fill = seurat_clusters))+
+  geom_violin(scale = "width")+
+  geom_jitter(size = 0.0001, show.legend = FALSE)+
+  scale_fill_manual(values = seuratObj@misc$colors$seurat_clusters, name = NULL)+
+  ggtitle(paste0("SHERP (", sherp_id, ")"))+
+  cowplot::theme_cowplot()
+
+
+#temporary: plot top 10 markers from Catta-Preta et al 2024####
 ##get the markers table
 Lmj_markers <- read_tsv("../inputs/external_data/markers_from_Lmj_atlas_formatted.tsv")
 
@@ -187,6 +219,9 @@ panel_list[["A"]] <- umaps[[1]]
 panel_list[["B"]] <- umap_per_day
 panel_list[["C"]] <- clusters_per_day
 panel_list[["D"]] <- cluster_markers_plot
+panel_list[["E"]] <- sherp_violin
+panel_list[["F"]] <- NULL
+panel_list[["G"]] <- NULL
 
 
 #remove label-base alignment
@@ -194,14 +229,29 @@ panel_list <- lapply(panel_list, free_lab)
 
 #build sub panels
 panel_list[["A-C"]] <- align_plots(panel_list[["A"]], panel_list[["B"]], panel_list[["C"]], nrow = 1, widths = c(0.15, 0.55, 0.2))
-panel_list[["A-D"]] <- align_plots(free_align(panel_list[["A-C"]]), free_align(panel_list[["D"]]), ncol = 1, heights = c(0.25, 0.75))
+panel_list[["E-G"]] <- align_plots(panel_list[["E"]], panel_list[["F"]], panel_list[["G"]], ncol = 1)
+panel_list[["D-G"]] <- align_plots(panel_list[["D"]], panel_list[["E-G"]], nrow = 1, widths = c(0.6, 0.4))
+panel_list[["A-G"]] <- align_plots(free_align(panel_list[["A-C"]]), free_align(panel_list[["D-G"]]), ncol = 1, heights = c(0.25, 0.75))
 
 
-final_plot <- panel_list[["A-D"]] + layout_tags("A")
+final_plot <- panel_list[["A-G"]] + layout_tags("A")
 
 #save the figure
 dir.create("../Figures")
 ggsave("../Figures/Figure1.pdf", final_plot, width = 8.27, height = 8.27, scale = 2)
 
 #temporary: export violin markers
-ggsave("../Figures/vln_key_markers.pdf", markers_violins, width = 15, height = 11)
+ggsave("../Figures/vln_key_markers.pdf", markers_violins, width = 15, height = 11, scale = 4, limitsize = FALSE)
+
+#temporary: plot top markers
+top_markers <- cluster_markers %>%
+  group_by(cluster) %>%
+  slice_max(order_by = avg_log2FC, n = 1) 
+
+
+
+
+  group_by(seurat_clusters) %>%
+  summarise(mean_expression = mean())
+
+VlnPlot(seuratObj, features = sherp_id, assay = "RNA")
