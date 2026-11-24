@@ -25,6 +25,12 @@ conflict_prefer("crossing", "tidyr")
 #get the seurat object####
 seuratObj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds")
 
+
+#update colors
+seuratObj@misc$colors$assigned_morphotype <- morphotype_colors
+seuratObj@misc$colors$pbm_day <- pbm_day_colors
+seuratObj@misc$colors$seurat_clusters <- seurat_cluster_colors
+
 #get cluster markers####
 morpho_markers <- xlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/Heatmaps/assigned_morphotype_markers.xlsx", sheetIndex = 1) %>%
   mutate(feature_id = gsub("_", "-", seurat_id))
@@ -88,7 +94,7 @@ markers_plot <- DoHeatmap_plus(
   group.by = c("seurat_clusters", "assigned_morphotype"),
   group.colors = seuratObj@misc$colors,
   feature_labels = feature_labels,
-  feature_label_size = 9
+  feature_label_size = 6
 )
 
 #monut the pannel####
