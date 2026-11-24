@@ -2,8 +2,8 @@
 source("git_modules/scRNA_tools/scRNA_functions.R")
 library(tidyverse)
 
-seuratObj <- readRDS("../inputs/scRNA/seurat_objects/seuratObj_all_timepoints_processed.rds")
-marker_genes <- xlsx::read.xlsx("../outputs/scRNA/Heatmaps/assigned_morphotype_final_markers.xlsx", sheetIndex = 1) %>%
+seuratObj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds")
+marker_genes <- xlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/Heatmaps/seurat_clusters_markers.xlsx", sheetIndex = 1) %>%
   group_by(cluster) %>%
   arrange(desc(avg_log2FC)) %>%
   slice_head(n = 10) %>%
@@ -12,8 +12,7 @@ marker_genes <- xlsx::read.xlsx("../outputs/scRNA/Heatmaps/assigned_morphotype_f
 genes_to_plot <- marker_genes$id
 gene_names <- marker_genes %>%
   ungroup() %>%
-  dplyr::select(id, cellranger_name) %>%
-  deframe()
+  dplyr::select(id, cellranger_name) 
 
 #set the variables
 cells = NULL
@@ -32,7 +31,7 @@ raster_resolution = 300
 seuratObj <- seuratObj
 features = genes_to_plot
 feature_labels = gene_names
-group.by = c("assigned_morphotype_final", "seurat_clusters")
+group.by = c("assigned_morphotype", "seurat_clusters")
 group.colors = seuratObj@misc[["colors"]]
 
 DoHeatmap_plus(

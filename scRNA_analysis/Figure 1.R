@@ -107,10 +107,8 @@ features_to_plot <- cluster_markers %>%
   slice_max(order_by = avg_log2FC, n = 20) %>%
   pull(feature_id)
 
-feature_labels <- cluster_markers %>%
-  filter(feature_id %in% features_to_plot) %>%
-  select(feature_id, cellranger_name) %>%
-  deframe()
+feature_labels <- seuratObj[["RNA"]]@meta.data %>%
+  select(seurat_id, cellranger_name) 
 
 cluster_markers_plot <- DoHeatmap_plus(
   seuratObj = seuratObj,

@@ -87,8 +87,7 @@ for(Resolution in resolutions[2:length(resolutions)]){
   #plot heatmap####
   gene_names <- seuratObj@assays$RNA@meta.data %>%
     rownames_to_column("rowname") %>%
-    select(rowname, cellranger_name) %>%
-    deframe()
+    select(rowname, cellranger_name)
   
   plot <- DoHeatmap_plus(seuratObj, 
                          features = genes_to_plot,
