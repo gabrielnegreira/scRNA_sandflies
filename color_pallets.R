@@ -13,10 +13,13 @@ morphotype_colors <-  c(
 )
 
 #replace it by more diverse, color-blind friendly colors
-morphotype_colors <- create_colors(c(names(morphotype_colors), "gamete-like"), palette = "colorblind friendly")
+morphotype_colors <- create_colors(c(names(morphotype_colors), "gamete-like"), seed.use = 123, palette = "colorblind friendly")
 
 #create a color vector for the PBM day
-pbm_day_colors <- create_colors(c("day00", "day02", "day04", "day06", "day10"), palette = "pastel")
+pbm_day_colors <- create_colors(c("day00", "day02", "day04", "day06", "day10"), palette = "pimp")
+
+#color for seurat clusters (temporary)
+seurat_cluster_colors <- create_colors(c(0:9), palette = "colorblind friendly", seed.use = 123)
 
 #color palette for the cell cycle phases (from T. brucei scRNA paper)
 cell_cycle_colors <- c(
