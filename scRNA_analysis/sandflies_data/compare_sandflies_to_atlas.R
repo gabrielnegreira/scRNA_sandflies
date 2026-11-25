@@ -15,6 +15,7 @@ library(Matrix)
 library(conflicted)
 library(clustree)
 library(metap)
+library(shadowtext)
 source("git_modules/scRNA_tools/scRNA_functions.R")
 source("scRNA_analysis/env.R")
 source("color_pallets.R")
@@ -29,13 +30,16 @@ seurat_list <- list(
   Ld_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds",
   Lmj_obj = "../inputs/scRNA/seurat_objects/Lmj_Atlas.rds"
 )
-plots_out_dir <- "../outputs/scRNA/sandflies_analysis/integraged_with_atlas/"
+out_dir <- "../outputs/scRNA/sandflies_analysis/integraged_with_atlas/"
 
 conversion_table <- read_tsv("../inputs/reference_genome/Ld_sandfly_to_Lmj_one_to_one.tsv")
 ids_conversion <- conversion_table %>%
   rename(Ld_id = seurat_id) %>%
   select(Lmj_ortholog, Ld_id) %>% 
   deframe()
+
+#create output directory if needed####
+dir.create(out_dir, showWarnings = FALSE)
 
 #get objects####
 seurat_list <- lapply(seurat_list, readRDS)
@@ -65,10 +69,6 @@ meta_list <- lapply(meta_list, function(x){
   return(x)
 })
 
-#sepecify morphotype
-meta_list$Lmj_obj$morphotype <- meta_list$Lmj_obj$stages.ident
-meta_list$Ld_obj$morphotype <- meta_list$Ld_obj$cluster_morphotype
-
 #replace L.major ids for L. donovani orthologs####
 counts_list$Lmj_obj <- counts_list$Lmj_obj[rownames(counts_list$Lmj_obj) %in% names(ids_conversion),]
 counts_list$Ld_obj <- counts_list$Ld_obj[rownames(counts_list$Ld_obj) %in% ids_conversion,]
@@ -92,70 +92,250 @@ seurat_list <- lapply(names(seurat_list), function(x){
 #merge the object####
 seuratObj <- merge(seurat_list[[1]], seurat_list[[2]])
 
+#set the feature metadata
+seuratObj[["RNA"]]@meta.data <- feature_meta[rownames(seuratObj[["RNA"]]),]
 
-#fix the metadata 
+#fix the cells metadata 
 seuratObj@meta.data <- seuratObj@meta.data %>%
   select(-contains("snn_res")) %>%
   select(-contains("subcluster_of")) %>%
-  mutate(morphotype = ifelse(is.na(stages.ident), assigned_morphotype, stages.ident))
+  mutate(preassigned_morphotype = ifelse(is.na(stages.ident), assigned_morphotype, stages.ident))
 
 #perform the standard workflow####
-seuratObj <- NormalizeData(seuratObj) #useful for plotting later
-seuratObj <- ScaleData(seuratObj)
 seuratObj <- SCTransform(seuratObj, return.only.var.genes = FALSE)
 seuratObj <- RunPCA(seuratObj)
 seuratObj <- IntegrateLayers(seuratObj, normalization.method = "SCT", method = CCAIntegration)
 seuratObj <- RunUMAP(seuratObj, dims = 1:14, reduction = "integrated.dr")
 seuratObj <- FindNeighbors(seuratObj, dims = 1:14, reduction = "integrated.dr")
 seuratObj <- FindClusters(seuratObj, resolution = seq(0, 0.5, by = 0.05))
+seuratObj[["RNA"]] <- NormalizeData(seuratObj[["RNA"]]) #useful for plotting later
+seuratObj[["RNA"]] <- ScaleData(seuratObj[["RNA"]])
 
 ##choose a resolution####
 clustree(seuratObj)
-seuratObj$seurat_clusters <- seuratObj$SCT_snn_res.0.25
-Idents(seuratObj) <- "seurat_clusters"
+seuratObj$integration_cluster <- seuratObj$SCT_snn_res.0.25
+Idents(seuratObj) <- "integration_cluster"
+
+#cluster 4 contains both early and late metacyclics, so we breake it here in two
+seuratObj <- FindSubCluster(seuratObj, cluster = "4", resolution = 0.1, graph.name = "SCT_snn")
+seuratObj$integration_cluster <- factor(seuratObj$sub.cluster)
+Idents(seuratObj) <- "integration_cluster"
+
+#now we assign a cluster to a morphotype based on the Lmj reference annotation
+clusters_morphotypes <- seuratObj@meta.data %>%
+  filter(species == "L. major") %>%
+  group_by(integration_cluster, stages.ident) %>%
+  summarise(n_cells = n()) %>%
+  group_by(integration_cluster) %>%
+  filter(n_cells == max(n_cells)) %>%
+  filter(row_number() == 1) %>%
+  mutate(integration_morphotype = ifelse(integration_cluster == "8", "gamete-like", stages.ident)) %>%
+  mutate(integration_morphotype = factor(integration_morphotype, levels = names(morphotype_colors))) %>%
+  arrange(integration_morphotype) %>%
+  group_by(integration_morphotype) %>%
+  mutate(number = row_number()) %>%
+  ungroup() %>%
+  mutate(integration_morphotype = ifelse(number > 1, paste0(integration_morphotype, "_", number), as.character(integration_morphotype))) %>%
+  select(integration_cluster, integration_morphotype) 
+
+morphotype_levels <- clusters_morphotypes$integration_morphotype
+
+seuratObj$integration_morphotype <- NULL
+seuratObj@meta.data <- seuratObj@meta.data %>%
+  rownames_to_column("rowname") %>%
+  left_join(clusters_morphotypes, by = "integration_cluster") %>%
+  mutate(integration_morphotype = factor(integration_morphotype, levels = morphotype_levels)) %>%
+  column_to_rownames("rowname")
 
 #visualize clusters#####
-cluster_colors <- create_colors(levels(seuratObj$seurat_clusters), palette = "colorblind friendly")
-p1 <- DimPlot(seuratObj, group.by = "morphotype", split.by = "species", reduction = "umap", cols = morphotype_colors)
-p2 <- DimPlot(seuratObj, split.by = "species", cols = cluster_colors, label = TRUE)
+#since late-metacyclics have 2 groups now, update the colors for them
+morphotype_colors["late-metacyclics_2"] <- "darkred"
 
-umap_plots <- align_plots(p1, p2, ncol = 1)
+seuratObj@misc$colors$integration_cluster <- create_colors(levels(seuratObj$integration_cluster), palette = "pastel")
+seuratObj@misc$colors$stages.ident <- morphotype_colors
+seuratObj@misc$colors$preassigned_morphotype <- morphotype_colors
+seuratObj@misc$colors$integration_morphotype <- morphotype_colors
+
+to_plot <- seuratObj %>%
+  FetchData(c("umap_1", "umap_2", "integration_cluster", "stages.ident", "species")) %>%
+  filter(species == "L. major")
+
+umap_plots <- list()
+for(Category in c("integration_cluster", "stages.ident")){
+  plot <- to_plot %>%
+    ggplot(aes(x = umap_1, y = umap_2, color = .data[[Category]]))+
+    geom_point(size = 0.00001)+
+    scale_color_manual(
+      values = seuratObj@misc$colors[[Category]],
+      name = c(integration_cluster = "cluster", stages.ident = "atlas\nmorphotype")[Category])+
+    guides(color = guide_legend(override.aes = list(size = 3)))+
+    cowplot::theme_cowplot()
+  
+  if(Category == "integration_cluster"){
+    labels <- to_plot %>%
+      group_by(integration_cluster) %>%
+      summarise(umap_1 = median(umap_1), umap_2 = median(umap_2)) 
+    plot <- plot+ 
+      geom_shadowtext(
+        data = labels, 
+        aes(label = integration_cluster), 
+        color = "white", 
+        bg.colour = "black", 
+        bg.r = 0.1,
+        show.legend = FALSE
+        )
+  }
+  
+  umap_plots[[Category]] <- plot
+}
+
+#plot stage ident per cluster
+stage_per_cluster_plot <- seuratObj@meta.data %>%
+  filter(species == "L. major") %>%
+  group_by(integration_cluster, stages.ident) %>%
+  summarise(n_cells = n()) %>%
+  ggplot(aes(x = integration_cluster, y = n_cells, fill = stages.ident))+
+  geom_col()+
+  scale_fill_manual(values = morphotype_colors)+
+  ggtitle("Morphotypes in L. major")+
+  labs(x = "cluster", y = "Number of cells", fill = "atlas\nmorphotype")
+
+labels <- clusters_morphotypes %>%
+  group_by(morphotype) %>%
+  summarise(
+    suffix = ifelse(n() > 1, "clusters: ", "cluster: "),
+    cluster_label = paste0(suffix, paste0(integration_cluster, collapse = ", "))) %>%
+  mutate(label = paste0(morphotype, " (", cluster_label, ")")) %>%
+  select(morphotype, label)
+
+umap_plots[[length(umap_plots) + 1]] <- DimPlot(seuratObj, group.by = "morphotype", split.by = "species")+
+  scale_color_manual(
+    values = seuratObj@misc$colors$morphotype,
+    breaks = labels$morphotype, 
+    labels = labels$label
+    )
 
 #now find markers####
 seuratObj <- PrepSCTFindMarkers(seuratObj)
 marker_genes <- list()
-for(Cluster in levels(seuratObj$seurat_clusters)){
+Idents(seuratObj) <- "integration_morphotype"
+for(Morphotype in levels(seuratObj$integration_morphotype)){
   df <- FindConservedMarkers(
     seuratObj, 
     assay = "SCT",
-    ident.1 = Cluster,
+    ident.1 = Morphotype,
     grouping.var = "species", 
     logfc.threshold = log2(1.5), 
     only.pos = T, 
     min.pct = 0.1
   )
   df <- rownames_to_column(df, "feature")
-  marker_genes[[Cluster]] <- df
+  marker_genes[[Morphotype]] <- df
 }
-marker_genes <- bind_rows(marker_genes, .id = "cluster")
+marker_genes <- bind_rows(marker_genes, .id = "integration_morphotype")
 
-#temporary check
-marker_genes %>%
+#append metadata and export it to excel
+marker_genes <- marker_genes %>%
+  as.data.frame() %>%
+  mutate(seurat_id = feature) %>%
+  dplyr::rename(gene_id = feature) %>%
+  mutate(gene_id = gsub("LdCL-", "LdCL_", gene_id)) %>%
+  mutate(gene_id = gsub("LdBPK-", "LdBPK_", gene_id)) %>%
+  mutate(gene_id = gsub("-t42-1", "", gene_id)) %>%
+  mutate(trypDB_link = ifelse(grepl("LdCL", gene_id), paste0("https://tritrypdb.org/tritrypdb/app/record/gene/", gene_id), NA)) %>%
+  left_join(seuratObj[["RNA"]]@meta.data, by = "seurat_id", keep =  FALSE)
+
+
+#save excel file with marker_genes
+xlsx::write.xlsx(marker_genes, paste0(out_dir, "/common_markers_per_cluster.xlsx"))
+
+#check correlation between markers
+common_markers_correlation_plot <- marker_genes %>%
   ggplot(aes(x = `L. donovani_avg_log2FC`, y = `L. major_avg_log2FC`))+
   geom_point()+
-  geom_smooth(aes(group = cluster), method = "lm")+
+  geom_smooth(aes(group = integration_morphotype), method = "lm")+
   scale_x_continuous(transform = "log10")+
   scale_y_continuous(transform = "log10")+
-  facet_wrap(vars(cluster))
+  facet_wrap(vars(integration_morphotype), scales = "free")
+
+#plot heatmap with common markers
+genes_to_plot <- marker_genes %>%
+  mutate(integration_morphotype = factor(integration_morphotype, levels = levels(seuratObj$integration_morphotype))) %>%
+  arrange(integration_morphotype) %>%
+  group_by(integration_morphotype) %>%
+  slice_head(n = 10) %>%
+  ungroup()
+
+gene_names <- seuratObj[["RNA"]]@meta.data %>%
+  dplyr::select(seurat_id, cellranger_name)
 
 heatmap_plot <- DoHeatmap_plus(seuratObj, 
-                       features = marker_genes$feature,
-                       #feature_labels = gene_names,
-                       group.by = c("seurat_clusters", "species"),
-                       group.colors = list(seurat_clusters = cluster_colors)
+                       features = unique(genes_to_plot$seurat_id),
+                       feature_labels = gene_names,
+                       feature_label_size = 5,
+                       group.by = c("integration_morphotype", "species"),
+                       group.colors = seuratObj@misc$colors
 )
 
-final_plot <- align_plots(umap_plots, heatmap_plot, nrow = 1, widths = c(0.3, 0.7))
+#plot violing with morphotype modules####
+  
+morpho_module_features <- marker_genes %>%
+  group_by(integration_morphotype) %>%
+  summarise(seurat_ids = list(seurat_id)) %>%
+  deframe()
 
-dir.create(plots_out_dir, showWarnings = FALSE)
-ggsave(paste0(plots_out_dir, "/integration_with_atlas.pdf"), final_plot, width = 8.27, height = 3, scale = 4)
+seuratObj <- AddModuleScore(
+  seuratObj, 
+  features = morpho_module_features, 
+  name = paste0("module_", names(morpho_module_features))
+  )
+
+
+vln_modules <- seuratObj@meta.data %>%
+  select(species, integration_morphotype, contains("module_")) %>%
+  pivot_longer(cols = -c(species, integration_morphotype), names_to = "module", values_to = "expression") %>%
+  mutate(module = sub("[0-9]$", "", module)) %>%
+  mutate(module = gsub("module_procyclics-to-nectomonads1", "module_procyclics-to-nectomonads", module)) %>%
+  mutate(module_level = gsub("module_", "", module)) %>%
+  mutate(module_level = factor(module_level, levels = levels(integration_morphotype))) %>%
+  mutate(module = fct_reorder(module, as.integer(module_level))) %>%
+  group_by(species, integration_morphotype, module) %>%
+  mutate(expression = expression + rnorm(n())/1e5) %>%
+  ggplot(aes(x = integration_morphotype, y = expression, fill = species, group = paste0(integration_morphotype, species)))+
+  #geom_violin(scale = "width")+
+  geom_boxplot(outliers = FALSE)+
+  facet_wrap(vars(module), scales = "free_y")+
+  theme(axis.text = element_text(angle = 45, hjust = 1))
+
+ 
+
+#build figure panel####
+figure_panel <- list()
+figure_panel[["A"]] <- umap_plots[[1]] + ggtitle("L. major only")
+figure_panel[["B"]] <- stage_per_cluster_plot
+figure_panel[["C"]] <- umap_plots[[3]]
+figure_panel[["D"]] <- heatmap_plot
+figure_panel[["E"]] <- vln_modules
+
+#free labels from alignment
+figure_panel <- lapply(figure_panel, free_align)
+
+#reduce color legends
+figure_panel <- lapply(figure_panel, function(x){
+  x <- x & guides(fill = guide_legend(
+    keyheight = grid::unit(0.3, "cm"),
+    keywidth  = grid::unit(0.3, "cm")
+  )) &
+    theme(
+      legend.text = element_text(size = 8),
+      legend.title = element_text(size = 9)
+    )
+  return(x)
+})
+
+figure_panel[["A-C"]] <- align_plots(figure_panel[["A"]], figure_panel[["B"]], figure_panel[["C"]], nrow = 1, widths = c(0.25, 0.25, 0.5))
+figure_panel[["A-E"]] <- align_plots(figure_panel[["A-C"]], figure_panel[["D"]], figure_panel[["E"]], ncol = 1, heights = c(0.2, 0.4, 0.4))
+
+final_plot <- figure_panel[["A-E"]] + layout_tags("A")
+
+ggsave(paste0(out_dir, "/main_figures.pdf"), final_plot, width = 8.27, height = 10, scale = 2)
