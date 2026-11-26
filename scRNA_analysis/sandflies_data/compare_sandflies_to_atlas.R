@@ -26,7 +26,7 @@ conflict_prefer("filter", "dplyr")
 conflict_prefer("rowSds", "MatrixGenerics")
 
 #set paths####
-seurat_list <- list(
+seurat_obj_paths <- list(
   Ld_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds",
   Lmj_obj = "../inputs/scRNA/seurat_objects/Lmj_Atlas.rds"
 )
@@ -42,7 +42,7 @@ ids_conversion <- conversion_table %>%
 dir.create(out_dir, showWarnings = FALSE)
 
 #get objects####
-seurat_list <- lapply(seurat_list, readRDS)
+seurat_list <- lapply(seurat_obj_paths, readRDS)
 
 #get count matrices####
 counts_list <- lapply(seurat_list, function(x){
@@ -91,6 +91,9 @@ seurat_list <- lapply(names(seurat_list), function(x){
 
 #merge the object####
 seuratObj <- merge(seurat_list[[1]], seurat_list[[2]])
+
+#remove old objects to free RAM
+rm(seurat_list)
 
 #set the feature metadata
 seuratObj[["RNA"]]@meta.data <- feature_meta[rownames(seuratObj[["RNA"]]),]
@@ -149,7 +152,7 @@ seuratObj@meta.data <- seuratObj@meta.data %>%
 
 #visualize clusters#####
 #since late-metacyclics have 2 groups now, update the colors for them
-morphotype_colors["late-metacyclics_2"] <- "darkred"
+morphotype_colors["late-metacyclics_2"] <- "#7ff74c"
 
 seuratObj@misc$colors$integration_cluster <- create_colors(levels(seuratObj$integration_cluster), palette = "pastel")
 seuratObj@misc$colors$stages.ident <- morphotype_colors
@@ -201,17 +204,17 @@ stage_per_cluster_plot <- seuratObj@meta.data %>%
   labs(x = "cluster", y = "Number of cells", fill = "atlas\nmorphotype")
 
 labels <- clusters_morphotypes %>%
-  group_by(morphotype) %>%
+  group_by(integration_morphotype) %>%
   summarise(
     suffix = ifelse(n() > 1, "clusters: ", "cluster: "),
     cluster_label = paste0(suffix, paste0(integration_cluster, collapse = ", "))) %>%
-  mutate(label = paste0(morphotype, " (", cluster_label, ")")) %>%
-  select(morphotype, label)
+  mutate(label = paste0(integration_morphotype, " (", cluster_label, ")")) %>%
+  select(integration_morphotype, label)
 
-umap_plots[[length(umap_plots) + 1]] <- DimPlot(seuratObj, group.by = "morphotype", split.by = "species")+
+umap_plots[[length(umap_plots) + 1]] <- DimPlot(seuratObj, group.by = "integration_morphotype", split.by = "species")+
   scale_color_manual(
-    values = seuratObj@misc$colors$morphotype,
-    breaks = labels$morphotype, 
+    values = seuratObj@misc$colors$integration_morphotype,
+    breaks = labels$integration_morphotype, 
     labels = labels$label
     )
 
@@ -339,3 +342,30 @@ figure_panel[["A-E"]] <- align_plots(figure_panel[["A-C"]], figure_panel[["D"]],
 final_plot <- figure_panel[["A-E"]] + layout_tags("A")
 
 ggsave(paste0(out_dir, "/main_figures.pdf"), final_plot, width = 8.27, height = 10, scale = 2)
+
+#save the seuratObj
+saveRDS(object = seuratObj, file = paste0(out_dir, "/Ld_Lmj_integrated.rds"))
+
+#keep only the metadata
+integration_metadata <- seuratObj@meta.data %>%
+  rownames_to_column("rowname") %>%
+  filter(species == "L. donovani") %>%
+  select(rowname, integration_cluster, integration_morphotype)
+
+#append metadata to sandfly seuratObj
+seuratObj <- readRDS(seurat_obj_paths$Ld_obj)
+
+seuratObj@meta.data <- seuratObj@meta.data %>%
+  rownames_to_column("rowname") %>%
+  left_join(integration_metadata, by = "rowname") %>%
+  column_to_rownames("rowname")
+
+seuratObj@misc$colors$integrated_morphotypes <- morphotype_colors
+
+saveRDS(seuratObj, seurat_obj_paths$Ld_obj)
+
+#check the new anotation####
+DimPlot(seuratObj, group.by = c("seurat_clusters", "integration_morphotype", "atlas.stages.ident"), cols = c(seuratObj@misc$colors$seurat_clusters, seuratObj@misc$colors$integrated_morphotype))
+
+
+

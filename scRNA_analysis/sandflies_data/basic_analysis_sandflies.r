@@ -13,6 +13,7 @@ library(Seurat)
 library(tidyverse)
 library(Matrix)
 library(conflicted)
+library(scDblFinder)
 source("git_modules/scRNA_tools/scRNA_functions.R")
 source("scRNA_analysis/env.R")
 source("color_pallets.R")
@@ -68,7 +69,16 @@ objects <- lapply(objects, function(x){
   x <- subset(x, !percent_mito %in% boxplot.stats(percent_mito)$out) #removes outliers for percentage of mitochondrial RNA
   x <- subset(x, !nCount_RNA %in% boxplot.stats(nCount_RNA)$out) #removes outliers for percentage of mitochondrial RNA
   return(x)
-})
+  }
+)
+
+#remove doublets (time-consuming)####
+objects <- lapply(objects, function(x){
+  doublets <- scDblFinder(x[["RNA"]]@layers$counts)
+  x@meta.data <- cbind(x@meta.data, doublets@colData)
+  return(x)
+  }
+)  
 
 #remove non-amastigotes from day 0####
 #for that we map the day 0 library to the L.maj reference and keep only the cells flagged as amastigotes
@@ -100,6 +110,9 @@ objects <- lapply(objects, ScaleData)
 
 #merge the objects####
 seuratObj <- merge(objects[[1]], objects[(c(2:length(objects)))], add.cell.ids = names(objects), project = "sandflies")
+
+#now remove doublets####
+doublets <- scDblFinder(seuratObj[["RNA"]]@layers$counts, samples = seuratObj@meta.data$orig.ident, PPARAM=MulticoreParam(2))
 
 #now run analysis on merged object####
 seuratObj <- JoinLayers(seuratObj)
