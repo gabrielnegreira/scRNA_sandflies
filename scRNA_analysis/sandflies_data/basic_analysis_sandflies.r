@@ -85,7 +85,7 @@ objects$`107706-001-001` <- meta_from_ref(
   dims = pca_dims,
   metadata_to_extract = "stages.ident",
   prefix = "atlas.",
-  normalization_method = "SCT",
+  #normalization_method = "SCT",
   id_conversion = Ld_to_Lmj
 )
 
@@ -114,75 +114,8 @@ seuratObj@meta.data$seurat_clusters <- seuratObj@meta.data$SCT_snn_res.0.4
 Idents(seuratObj) <- "seurat_clusters"
 DimPlot(seuratObj)
 
-#assigned morphotypes to clusters/subclusters####
-##map it to reference
-seuratObj <- meta_from_ref(
-  query_obj = seuratObj,
-  ref_obj = readRDS(Lmj_ref_obj),
-  dims = pca_dims,
-  metadata_to_extract = "stages.ident",
-  prefix = "atlas.",
-  id_conversion = Ld_to_Lmj
-)
-
-####get a table with the most frequent morphotype for each cluster
-morpho_table <- seuratObj@meta.data %>%
-  group_by(seurat_clusters, atlas.stages.ident) %>%
-  summarise(n_cells = n()) %>%
-  group_by(seurat_clusters) %>%
-  mutate(n_cells_total = sum(n_cells)) %>%
-  mutate(prop = n_cells/n_cells_total) %>%
-  filter(prop == max(prop)) 
-
-####since some clusters are mixture, we will find subclusters for them
-#####first, define which clusters are mixed
-mix_clusters <- morpho_table %>%
-  filter(prop < 0.7) %>% #so any cluster where at least 30% of the cells were assigned a different morphotype is considered a mixed cluster
-  pull("seurat_clusters") %>%
-  as.character()
-
-##### then for each mixed cluster, find subclusters
-for(Cluster in mix_clusters){
-  seuratObj <- FindSubCluster(seuratObj, cluster = Cluster, graph.name = paste0(DefaultAssay(seuratObj),"_snn"), subcluster.name = paste0("subcluster_of_", Cluster))
-}
-
-##### combine the results into a single column
-cluster_cols <- grep("subcluster_of", colnames(seuratObj@meta.data), value = TRUE)
-cluster_table <- seuratObj@meta.data[,cluster_cols, drop = FALSE]
-seuratObj@meta.data$subcluster <- apply(cluster_table, 1, function(x){
-  x <- as.character(x)
-  counts <- table(x)
-  
-  if(length(counts) == 1){
-    x <- x[1]
-  }else{
-    x <- names(counts)[counts == 1][1]
-  }
-  return(x)
-})
-
-####Now reassigned morphotypes
-seuratObj@meta.data <- seuratObj@meta.data %>%
-  rownames_to_column("rowname") %>%
-  left_join(
-    seuratObj@meta.data %>%
-      group_by(seurat_clusters, subcluster, atlas.stages.ident) %>%
-      summarise(n_cells = n()) %>%
-      group_by(seurat_clusters) %>%
-      group_by(seurat_clusters, subcluster) %>%
-      filter(n_cells == max(n_cells)) %>%
-      rename(assigned_morphotype = atlas.stages.ident) %>%
-      group_by(subcluster) %>%
-      filter(assigned_morphotype == assigned_morphotype[1]) %>% #in case of ties just chose one
-      ungroup() %>%
-      select(subcluster, assigned_morphotype) 
-    , by = "subcluster"
-  ) %>%
-  column_to_rownames("rowname")
 
 #set factor level for annotations####
-seuratObj@meta.data$assigned_morphotype <- factor(seuratObj@meta.data$assigned_morphotype, levels = names(morphotype_colors))
-seuratObj@meta.data$atlas.stages.ident <- factor(seuratObj@meta.data$atlas.stages.ident, levels = names(morphotype_colors))
 seuratObj@meta.data$orig.ident <- factor(seuratObj@meta.data$orig.ident)
 
 #define pbm_day####
@@ -190,8 +123,6 @@ seuratObj@meta.data <- seuratObj@meta.data %>%
   mutate(pbm_day = c("day00", "day02", "day04", "day06", "day10")[as.integer(orig.ident)])
 
 #assign colors for clusters and morphotypes####
-seuratObj@misc$colors$atlas.stages.ident <- morphotype_colors
-seuratObj@misc$colors$assigned_morphotype <- morphotype_colors
 seuratObj@misc$colors$pbm_day <- pbm_day_colors
 seuratObj@misc$colors$seurat_clusters <- create_colors(unique(seuratObj@meta.data$seurat_clusters), palette = "all colors")
 seuratObj@misc$colors$subcluster <- create_colors(unique(seuratObj$subcluster), palette = "fancy light")
@@ -202,7 +133,6 @@ unchanged_clusters <- names(seuratObj@misc$colors$subcluster)[unchanged_clusters
 seuratObj@misc$colors$subcluster[unchanged_clusters] <- seuratObj@misc$colors$seurat_clusters[unchanged_clusters]
 
 #append genes_metadata####
-
 ##first we need to fix feature metadata because it changes after JoinLayers
 seuratObj[["RNA"]]@meta.data <- data.frame(seurat_id = rownames(seuratObj[["RNA"]])) %>%
   left_join(cellranger_names, by = "seurat_id") %>%
