@@ -25,15 +25,17 @@ conflict_prefer("rowSds", "MatrixGenerics")
 #set paths#### 
 cellranger_outs_path <- "../inputs/scRNA/cellranger_outputs/sandfly_data/"
 out_seurat_path <- "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds"
-out_plots_dir <- "../outputs/scRNA/sandflies_analysis/UMAPs/"
+out_dir <- "../outputs/scRNA/sandflies_analysis/"
 
 #get additional data####
 Ld_to_Lmj <- read_tsv(Lmj_to_Ld_sandflies)
-
 dirs <- list.dirs(cellranger_outs_path, recursive = FALSE)
 
 #set parameters####
 pca_dims <- 1:14
+
+#create output dir
+dir.create(paste0(out_dir, "/UMAPS"), showWarnings = FALSE, recursive = TRUE)
 
 #read counts into seurat objects####
 objects <- list()
@@ -63,16 +65,7 @@ for(dir in dirs){
     column_to_rownames("rowname")
 }
 
-#remove outlier cells####
-objects <- lapply(objects, function(x){
-  x[["percent_mito"]] <- PercentageFeatureSet(x, pattern = "LdBPK-37")
-  x <- subset(x, !percent_mito %in% boxplot.stats(percent_mito)$out) #removes outliers for percentage of mitochondrial RNA
-  x <- subset(x, !nCount_RNA %in% boxplot.stats(nCount_RNA)$out) #removes outliers for percentage of mitochondrial RNA
-  return(x)
-  }
-)
-
-#remove doublets (time-consuming)####
+#flag doublets (time-consuming)####
 objects <- lapply(objects, function(x){
   doublets <- scDblFinder(x[["RNA"]]@layers$counts)
   x@meta.data <- cbind(x@meta.data, doublets@colData)
@@ -80,7 +73,31 @@ objects <- lapply(objects, function(x){
   }
 )  
 
-#remove non-amastigotes from day 0####
+#flag outlier cells####
+objects <- lapply(objects, function(x){
+  x[["percent_mito"]] <- PercentageFeatureSet(x, pattern = "LdBPK-37")
+  return(x)
+}
+)
+
+#save metadata (so I can inspect removed cells if needed)
+metadata <- lapply(objects, function(x){
+  x@meta.data <- x@meta.data %>%
+    rownames_to_column("barcode")
+  return(x@meta.data)
+})  %>%
+  bind_rows() %>%
+  rename(library = orig.ident)
+
+#remove outliers and doublets
+objects <- lapply(objects, function(x){
+  x <- subset(x, !percent_mito %in% boxplot.stats(percent_mito)$out) #removes outliers for percentage of mitochondrial RNA
+  x <- subset(x, !nCount_RNA %in% boxplot.stats(nCount_RNA)$out) #removes outliers for percentage of mitochondrial RNA
+  x <- subset(x, scDblFinder.class == "singlet") #remove doublets
+})
+
+#flag non-amastigotes from day 0####
+#microscopy inspection of the day 0 sample showed a mix of amastigote and free-promastigotes. We attempt to remove the promastigotes here.
 #for that we map the day 0 library to the L.maj reference and keep only the cells flagged as amastigotes
 #start by getting a L. donovani to L. major gene convertion table
 Ld_to_Lmj <- Ld_to_Lmj %>% 
@@ -99,10 +116,28 @@ objects$`107706-001-001` <- meta_from_ref(
   id_conversion = Ld_to_Lmj
 )
 
-##remove non-amastigotes
-objects$`107706-001-001` <- subset(objects$`107706-001-001`, atlas.stages.ident == "amastigotes")
-objects$`107706-001-001`$atlas.stages.ident <- NULL
-objects$`107706-001-001`$atlas.stages.ident.score <- NULL
+#update the saved metadata
+metadata <- metadata %>%
+  left_join(
+    objects$`107706-001-001`@meta.data %>%
+      rownames_to_column("barcode") %>%
+      rename(library = orig.ident) %>%
+      select(library, barcode, contains("atlas."))
+    , by = c("library", "barcode") 
+    ) 
+
+#save metadata to disk
+write_tsv(metadata, file = paste0(out_dir, "/cells_metadata_before_removal.tsv"))
+objects$`107706-001-001` <- subset(objects$`107706-001-001`, atlas.stages.ident == "amastigotes") #remove non-amastigotes from day 0
+
+#clean the metadata
+objects <- lapply(objects, function(x){
+  x@meta.data <- x@meta.data %>%
+    rownames_to_column("rowname") %>%
+    select(-contains("atlas.")) %>%
+    column_to_rownames("rowname")
+  return(x)
+})
 
 #Normalize and scale each object####
 objects <- lapply(objects, NormalizeData)
@@ -110,9 +145,6 @@ objects <- lapply(objects, ScaleData)
 
 #merge the objects####
 seuratObj <- merge(objects[[1]], objects[(c(2:length(objects)))], add.cell.ids = names(objects), project = "sandflies")
-
-#now remove doublets####
-doublets <- scDblFinder(seuratObj[["RNA"]]@layers$counts, samples = seuratObj@meta.data$orig.ident, PPARAM=MulticoreParam(2))
 
 #now run analysis on merged object####
 seuratObj <- JoinLayers(seuratObj)
@@ -138,12 +170,6 @@ seuratObj@meta.data <- seuratObj@meta.data %>%
 #assign colors for clusters and morphotypes####
 seuratObj@misc$colors$pbm_day <- pbm_day_colors
 seuratObj@misc$colors$seurat_clusters <- create_colors(unique(seuratObj@meta.data$seurat_clusters), palette = "all colors")
-seuratObj@misc$colors$subcluster <- create_colors(unique(seuratObj$subcluster), palette = "fancy light")
-
-##keep the colors for the unchanged clusters
-unchanged_clusters <- which(names(seuratObj@misc$colors$subcluster) %in% names(seuratObj@misc$colors$seurat_clusters))
-unchanged_clusters <- names(seuratObj@misc$colors$subcluster)[unchanged_clusters]
-seuratObj@misc$colors$subcluster[unchanged_clusters] <- seuratObj@misc$colors$seurat_clusters[unchanged_clusters]
 
 #append genes_metadata####
 ##first we need to fix feature metadata because it changes after JoinLayers
@@ -159,14 +185,13 @@ source("scRNA_analysis/add_genes_metadata.R")
 
 #visualize the annotations####
 plot_list <- list()
-for(Category in c("pbm_day", "atlas.stages.ident", "seurat_clusters", "assigned_morphotype")){
+for(Category in c("pbm_day", "seurat_clusters")){
   plot_list[[Category]] <- DimPlot(seuratObj, group.by = Category, cols = seuratObj@misc$colors[[Category]])
 }
 
 final_plot <- ggalign::align_plots(!!!plot_list, ncol = 1)
 
-dir.create(out_plots_dir, showWarnings = FALSE)
-ggsave(paste0(out_plots_dir, "/UMAPs.pdf"), final_plot, height = 5 * length(plot_list), width = 8)
+ggsave(paste0(out_dir, "/UMAPS/UMAPs.pdf"), final_plot, height = 5 * length(plot_list), width = 8)
 
 #save the object to disk####
 saveRDS(seuratObj, file = out_seurat_path)
