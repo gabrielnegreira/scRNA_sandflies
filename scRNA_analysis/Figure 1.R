@@ -26,7 +26,7 @@ conflict_prefer("crossing", "tidyr")
 seuratObj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds")
 
 #update colors
-seuratObj@misc$colors$assigned_morphotype <- morphotype_colors
+seuratObj@misc$colors$integration_morphotype <- morphotype_colors
 seuratObj@misc$colors$pbm_day <- pbm_day_colors
 seuratObj@misc$colors$seurat_clusters <- seurat_cluster_colors
 
@@ -113,7 +113,7 @@ feature_labels <- seuratObj[["RNA"]]@meta.data %>%
 
 cluster_markers_plot <- DoHeatmap_plus(
   seuratObj = seuratObj,
-  features = features_to_plot,
+  features = unique(features_to_plot),
   group.by = c("seurat_clusters", "pbm_day"),
   group.colors = seuratObj@misc$colors,
   feature_labels = feature_labels,
@@ -179,7 +179,7 @@ plot_list <- list()
 for(Cluster in unique(markers_to_plot$cluster)){
   markers_subset <- filter(markers_to_plot, cluster == Cluster)
   
-  to_plot <- FetchData(seuratObj, vars = c(unique(markers_subset$seurat_id), "seurat_clusters", "assigned_morphotype"), assay = "RNA", layer = "data") %>%
+  to_plot <- FetchData(seuratObj, vars = c(unique(markers_subset$seurat_id), "seurat_clusters", "integration_morphotype"), assay = "RNA", layer = "data") %>%
     as.data.frame() %>%
     rownames_to_column("cell") %>%
     pivot_longer(cols = contains("Ld"), names_to = "seurat_id", values_to = "expression") %>%
@@ -202,6 +202,36 @@ for(Cluster in unique(markers_to_plot$cluster)){
 }
 
 markers_violins <- ggalign::align_plots(!!!plot_list)
+
+
+#plot markers as module
+Lmj_modules <- Lmj_markers %>%
+  filter(!is.na(seurat_id)) %>% #removes markers with no L. donovani orthologs
+  group_by(cluster) %>%
+  slice_max(order_by = avg_log2FC, n = 10) %>%
+  select(cluster, seurat_id) %>%
+  mutate(cluster = tolower(cluster)) %>%
+  mutate(cluster = trimws(gsub("\\([^)]*\\)", "", cluster))) %>%
+  mutate(cluster = gsub(".*- ", "", cluster)) %>%
+  mutate(cluster = gsub("pro-to-necto", "procyclics-to-nectomonad", cluster)) %>%
+  mutate(cluster = paste0(cluster, "s")) %>%
+  mutate(cluster = gsub("new clusters", "new cluster", cluster)) %>%
+  separate_rows(seurat_id, sep = ",") %>%
+  group_by(cluster) %>%
+  summarise(seurat_ids = list(seurat_id)) %>%
+  deframe()
+
+seuratObj <- AddModuleScore(
+  seuratObj, 
+  assay = "RNA",
+  features = Lmj_modules, 
+  name = paste0("module_", names(Lmj_modules))
+)
+
+features_to_plot <- colnames(seuratObj@meta.data)
+features_to_plot <- grep("module_", features_to_plot, value = TRUE)
+
+scCustomize::FeaturePlot_scCustom(seuratObj, features = features_to_plot, na_cutoff = 0.5)
 
 #format the umap plots
 umaps <- lapply(umaps, function(x){
@@ -243,15 +273,3 @@ ggsave("../Figures/Figure1.pdf", final_plot, width = 8.27, height = 8.27, scale 
 #temporary: export violin markers
 ggsave("../Figures/vln_key_markers.pdf", markers_violins, width = 15, height = 11, scale = 4, limitsize = FALSE)
 
-#temporary: plot top markers
-top_markers <- cluster_markers %>%
-  group_by(cluster) %>%
-  slice_max(order_by = avg_log2FC, n = 1) 
-
-
-
-
-  group_by(seurat_clusters) %>%
-  summarise(mean_expression = mean())
-
-VlnPlot(seuratObj, features = sherp_id, assay = "RNA")

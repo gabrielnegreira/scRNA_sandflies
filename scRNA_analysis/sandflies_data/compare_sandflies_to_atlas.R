@@ -27,7 +27,7 @@ conflict_prefer("rowSds", "MatrixGenerics")
 
 #set paths####
 seurat_obj_paths <- list(
-  Ld_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds",
+  Ld_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed_backup.rds",
   Lmj_obj = "../inputs/scRNA/seurat_objects/Lmj_Atlas.rds"
 )
 out_dir <- "../outputs/scRNA/sandflies_analysis/integraged_with_atlas/"
@@ -77,17 +77,9 @@ rownames(counts_list$Lmj_obj) <- ids_conversion[rownames(counts_list$Lmj_obj)]
 #now create new seurat objects####
 ##this also ensures both objects are on the same seurat version####
 seurat_list <- lapply(names(seurat_list), function(x){
-  x <- CreateSeuratObject(counts = counts_list[[x]], meta.data = meta_list[[x]], project = "sandflies")
+  x <- CreateSeuratObject(counts = counts_list[[x]], meta.data = meta_list[[x]], project = x)
   return(x)
 })
-
-#temporary: subset objects to speedup analysis####
-# seurat_list <- lapply(seurat_list, function(x){
-#   cells <- colnames(x)
-#   cells <- sample(cells, size = 5000)
-#   x <- subset(x, cells = cells)
-#   return(x)
-# })
 
 #merge the object####
 seuratObj <- merge(seurat_list[[1]], seurat_list[[2]])
@@ -101,8 +93,7 @@ seuratObj[["RNA"]]@meta.data <- feature_meta[rownames(seuratObj[["RNA"]]),]
 #fix the cells metadata 
 seuratObj@meta.data <- seuratObj@meta.data %>%
   select(-contains("snn_res")) %>%
-  select(-contains("subcluster_of")) %>%
-  mutate(preassigned_morphotype = ifelse(is.na(stages.ident), assigned_morphotype, stages.ident))
+  select(-contains("subcluster_of")) 
 
 #perform the standard workflow####
 seuratObj <- SCTransform(seuratObj, return.only.var.genes = FALSE)
@@ -132,7 +123,8 @@ clusters_morphotypes <- seuratObj@meta.data %>%
   group_by(integration_cluster) %>%
   filter(n_cells == max(n_cells)) %>%
   filter(row_number() == 1) %>%
-  mutate(integration_morphotype = ifelse(integration_cluster == "8", "gamete-like", stages.ident)) %>%
+  mutate(integration_morphotype = stages.ident) %>%
+  #mutate(integration_morphotype = ifelse(integration_cluster == "8", "gamete-like", stages.ident)) %>%
   mutate(integration_morphotype = factor(integration_morphotype, levels = names(morphotype_colors))) %>%
   arrange(integration_morphotype) %>%
   group_by(integration_morphotype) %>%
@@ -219,66 +211,106 @@ umap_plots[[length(umap_plots) + 1]] <- DimPlot(seuratObj, group.by = "integrati
     )
 
 #now find markers####
+##We start by defining markers for each morphotype in each species####
 seuratObj <- PrepSCTFindMarkers(seuratObj)
 marker_genes <- list()
 Idents(seuratObj) <- "integration_morphotype"
+for(Species in unique(seuratObj$species)){
+  marker_genes[["species_markers"]][[Species]] <- FindAllMarkers(
+    subset(seuratObj, species == Species),
+    assay = "SCT",
+    group.by = "integration_morphotype",
+    logfc.threshold = log2(1.5), 
+    only.pos = T, 
+    min.pct = 0.1,
+    return.thresh = 0.05
+  ) %>%
+    rename(integration_morphotype = cluster)
+}
+
+##now we find common markers between both species####
 for(Morphotype in levels(seuratObj$integration_morphotype)){
-  df <- FindConservedMarkers(
+  marker_genes[["common_markers"]][[Morphotype]] <- FindConservedMarkers(
     seuratObj, 
     assay = "SCT",
     ident.1 = Morphotype,
     grouping.var = "species", 
     logfc.threshold = log2(1.5), 
     only.pos = T, 
-    min.pct = 0.1
+    min.pct = 0.1,
+    return.thresh = 0.05
   )
-  df <- rownames_to_column(df, "feature")
-  marker_genes[[Morphotype]] <- df
 }
-marker_genes <- bind_rows(marker_genes, .id = "integration_morphotype")
 
-#append metadata and export it to excel
-marker_genes <- marker_genes %>%
+##now we attempt to find exclusive markers in each species####
+for(Morphotype in levels(seuratObj$integration_morphotype)){
+  marker_genes[["exclusive_markers"]][[Morphotype]] <- FindMarkers(
+    seuratObj, 
+    assay = "SCT",
+    ident.1 = "L. donovani", 
+    ident.2 = "L. major",
+    group.by = "species", 
+    subset.ident = Morphotype,
+    logfc.threshold = log2(2), 
+    only.pos = FALSE, 
+    min.pct = 0.1,
+    recorrect_umi = FALSE
+  )
+}
+
+##now format the marker genes data frames####
+marker_genes <- lapply(marker_genes, function(x){
+  lapply(x, function(y){
+    y <- y %>%
+      as.data.frame() %>%
+      rownames_to_column("seurat_id")
+  })
+})
+
+marker_genes[["species_markers"]] <- bind_rows(marker_genes[["species_markers"]], .id = "species")
+marker_genes[["common_markers"]] <- bind_rows(marker_genes[["common_markers"]], .id = "integration_morphotype")
+marker_genes[["exclusive_markers"]] <- bind_rows(marker_genes[["exclusive_markers"]], .id = "integration_morphotype")
+
+##append relevant metadata to the data frames####
+marker_genes <- lapply(marker_genes, function(x){
+  x <- x %>%
   as.data.frame() %>%
-  mutate(seurat_id = feature) %>%
-  dplyr::rename(gene_id = feature) %>%
+  mutate(gene_id = seurat_id) %>%
   mutate(gene_id = gsub("LdCL-", "LdCL_", gene_id)) %>%
   mutate(gene_id = gsub("LdBPK-", "LdBPK_", gene_id)) %>%
   mutate(gene_id = gsub("-t42-1", "", gene_id)) %>%
   mutate(trypDB_link = ifelse(grepl("LdCL", gene_id), paste0("https://tritrypdb.org/tritrypdb/app/record/gene/", gene_id), NA)) %>%
   left_join(seuratObj[["RNA"]]@meta.data, by = "seurat_id", keep =  FALSE)
+  return(x)
+})
 
+to_plot <- marker_genes$species_markers %>%
+  select(species, integration_morphotype, seurat_id, avg_log2FC) %>%
+  pivot_wider(names_from = species, values_from = avg_log2FC) %>%
+  mutate(`L. donovani` = ifelse(is.na( `L. donovani`), 0,  `L. donovani`)) %>%
+  mutate(`L. major` = ifelse(is.na( `L. major`), 0,  `L. major`)) %>%
+  mutate(present_in_both = `L. donovani` != 0 & `L. major` != 0) %>%
+  left_join(
+    marker_genes$common_markers %>%
+      mutate(present_in_conserved_df = TRUE) %>%
+      select(seurat_id, integration_morphotype, present_in_conserved_df),
+    by = c("integration_morphotype", "seurat_id")
+  ) %>%
+  mutate(present_in_conserved_df = !is.na(present_in_conserved_df))
 
-#save excel file with marker_genes
-xlsx::write.xlsx(marker_genes, paste0(out_dir, "/common_markers_per_cluster.xlsx"))
-
-#check correlation between markers
-common_markers_correlation_plot <- marker_genes %>%
-  ggplot(aes(x = `L. donovani_avg_log2FC`, y = `L. major_avg_log2FC`))+
+axis_limits <- c(0, ceiling(max(c(to_plot$`L. major`, to_plot$`L. donovani`))))
+to_plot %>%
+  ggplot(aes(x = `L. donovani`, y = `L. major`, color = present_in_conserved_df))+
   geom_point()+
-  geom_smooth(aes(group = integration_morphotype), method = "lm")+
-  scale_x_continuous(transform = "log10")+
-  scale_y_continuous(transform = "log10")+
+  geom_smooth(data = filter(to_plot, present_in_both), method = "lm", color = "blue", se = FALSE)+
+  scale_x_continuous()+
+  scale_x_continuous()+
   facet_wrap(vars(integration_morphotype), scales = "free")
 
-#plot heatmap with common markers
-genes_to_plot <- marker_genes %>%
-  mutate(integration_morphotype = factor(integration_morphotype, levels = levels(seuratObj$integration_morphotype))) %>%
-  arrange(integration_morphotype) %>%
-  group_by(integration_morphotype) %>%
-  slice_head(n = 10) %>%
-  ungroup()
 
-gene_names <- seuratObj[["RNA"]]@meta.data %>%
-  dplyr::select(seurat_id, cellranger_name)
+#define common and exclusive markers
+marker_genes$species_markers
 
-heatmap_plot <- DoHeatmap_plus(seuratObj, 
-                       features = unique(genes_to_plot$seurat_id),
-                       feature_labels = gene_names,
-                       feature_label_size = 5,
-                       group.by = c("integration_morphotype", "species"),
-                       group.colors = seuratObj@misc$colors
-)
 
 #plot violing with morphotype modules####
   
@@ -310,7 +342,10 @@ vln_modules <- seuratObj@meta.data %>%
   facet_wrap(vars(module), scales = "free_y")+
   theme(axis.text = element_text(angle = 45, hjust = 1))
 
- 
+
+
+#append metadata
+VlnPlot(seuratObj, features = "LdCL-230019430-t42-1", split.by = "species", group.by = "integration_morphotype", assay = "RNA")
 
 #build figure panel####
 figure_panel <- list()
@@ -357,7 +392,7 @@ seuratObj <- readRDS(seurat_obj_paths$Ld_obj)
 
 seuratObj@meta.data <- seuratObj@meta.data %>%
   rownames_to_column("rowname") %>%
-  left_join(integration_metadata, by = "rowname") %>%
+  left_join(integration_metadata, by = "rowname", keep = FALSE) %>%
   column_to_rownames("rowname")
 
 seuratObj@misc$colors$integrated_morphotypes <- morphotype_colors
@@ -365,7 +400,7 @@ seuratObj@misc$colors$integrated_morphotypes <- morphotype_colors
 saveRDS(seuratObj, seurat_obj_paths$Ld_obj)
 
 #check the new anotation####
-DimPlot(seuratObj, group.by = c("seurat_clusters", "integration_morphotype", "atlas.stages.ident"), cols = c(seuratObj@misc$colors$seurat_clusters, seuratObj@misc$colors$integrated_morphotype))
+DimPlot(seuratObj, group.by = c("seurat_clusters", "integration_morphotype"), cols = c(seuratObj@misc$colors$seurat_clusters, seuratObj@misc$colors$integrated_morphotype))
 
 
 
