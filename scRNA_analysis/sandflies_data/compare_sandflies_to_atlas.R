@@ -44,6 +44,9 @@ dir.create(out_dir, showWarnings = FALSE)
 #get objects####
 seurat_list <- lapply(seurat_obj_paths, readRDS)
 
+#remove cluster 9 from L. donovani####
+seurat_list$Ld_obj <- subset(seurat_list$Ld_obj, seurat_clusters != "9")
+
 #get count matrices####
 counts_list <- lapply(seurat_list, function(x){
   x <- x[["RNA"]]$counts
@@ -99,19 +102,20 @@ seuratObj@meta.data <- seuratObj@meta.data %>%
 seuratObj <- SCTransform(seuratObj, return.only.var.genes = FALSE)
 seuratObj <- RunPCA(seuratObj)
 seuratObj <- IntegrateLayers(seuratObj, normalization.method = "SCT", method = CCAIntegration)
-seuratObj <- RunUMAP(seuratObj, dims = 1:14, reduction = "integrated.dr")
-seuratObj <- FindNeighbors(seuratObj, dims = 1:14, reduction = "integrated.dr")
+seuratObj <- RunUMAP(seuratObj, dims = 1:20, reduction = "integrated.dr")
+seuratObj <- FindNeighbors(seuratObj, dims = 1:20, reduction = "integrated.dr")
 seuratObj <- FindClusters(seuratObj, resolution = seq(0, 0.5, by = 0.05))
 seuratObj[["RNA"]] <- NormalizeData(seuratObj[["RNA"]]) #useful for plotting later
 seuratObj[["RNA"]] <- ScaleData(seuratObj[["RNA"]])
 
 ##choose a resolution####
 clustree(seuratObj)
-seuratObj$integration_cluster <- seuratObj$SCT_snn_res.0.25
+seuratObj$integration_cluster <- seuratObj$SCT_snn_res.0.4
 Idents(seuratObj) <- "integration_cluster"
 
-#cluster 4 contains both early and late metacyclics, so we breake it here in two
-seuratObj <- FindSubCluster(seuratObj, cluster = "4", resolution = 0.1, graph.name = "SCT_snn")
+
+#cluster 5 shows up in 2 places in the umap, so we try to break it here to define why later
+seuratObj <- FindSubCluster(seuratObj, cluster = "5", resolution = 0.1, graph.name = "SCT_snn")
 seuratObj$integration_cluster <- factor(seuratObj$sub.cluster)
 Idents(seuratObj) <- "integration_cluster"
 
@@ -144,7 +148,8 @@ seuratObj@meta.data <- seuratObj@meta.data %>%
 
 #visualize clusters#####
 #since late-metacyclics have 2 groups now, update the colors for them
-morphotype_colors["late-metacyclics_2"] <- "#7ff74c"
+morphotype_colors["late-metacyclics_2"] <- "green"
+morphotype_colors["early-metacyclics_2"] <- "purple"
 
 seuratObj@misc$colors$integration_cluster <- create_colors(levels(seuratObj$integration_cluster), palette = "pastel")
 seuratObj@misc$colors$stages.ident <- morphotype_colors
@@ -225,7 +230,9 @@ for(Species in unique(seuratObj$species)){
     min.pct = 0.1,
     return.thresh = 0.05
   ) %>%
-    rename(integration_morphotype = cluster)
+    as.data.frame() %>%
+    rename(integration_morphotype = cluster) %>%
+    rename(seurat_id = gene)
 }
 
 ##now we find common markers between both species####
@@ -239,77 +246,69 @@ for(Morphotype in levels(seuratObj$integration_morphotype)){
     only.pos = T, 
     min.pct = 0.1,
     return.thresh = 0.05
-  )
+  ) %>%
+  as.data.frame() %>%
+  rownames_to_column("seurat_id")  
 }
-
-##now we attempt to find exclusive markers in each species####
-for(Morphotype in levels(seuratObj$integration_morphotype)){
-  marker_genes[["exclusive_markers"]][[Morphotype]] <- FindMarkers(
-    seuratObj, 
-    assay = "SCT",
-    ident.1 = "L. donovani", 
-    ident.2 = "L. major",
-    group.by = "species", 
-    subset.ident = Morphotype,
-    logfc.threshold = log2(2), 
-    only.pos = FALSE, 
-    min.pct = 0.1,
-    recorrect_umi = FALSE
-  )
-}
-
-##now format the marker genes data frames####
-marker_genes <- lapply(marker_genes, function(x){
-  lapply(x, function(y){
-    y <- y %>%
-      as.data.frame() %>%
-      rownames_to_column("seurat_id")
-  })
-})
 
 marker_genes[["species_markers"]] <- bind_rows(marker_genes[["species_markers"]], .id = "species")
 marker_genes[["common_markers"]] <- bind_rows(marker_genes[["common_markers"]], .id = "integration_morphotype")
-marker_genes[["exclusive_markers"]] <- bind_rows(marker_genes[["exclusive_markers"]], .id = "integration_morphotype")
+
+#define exclusive markers as markes not present int the common markers
+marker_genes[["species_markers"]] <- marker_genes[["species_markers"]] %>%
+  left_join(
+    marker_genes[["common_markers"]] %>%
+      select(integration_morphotype, seurat_id) %>%
+      mutate(is_common = TRUE)
+    , by = c("integration_morphotype", "seurat_id")
+    ) %>%
+  mutate(is_common = !is.na(is_common)) %>%
+  mutate(is_exclusive = !is_common)
 
 ##append relevant metadata to the data frames####
 marker_genes <- lapply(marker_genes, function(x){
   x <- x %>%
-  as.data.frame() %>%
-  mutate(gene_id = seurat_id) %>%
-  mutate(gene_id = gsub("LdCL-", "LdCL_", gene_id)) %>%
-  mutate(gene_id = gsub("LdBPK-", "LdBPK_", gene_id)) %>%
-  mutate(gene_id = gsub("-t42-1", "", gene_id)) %>%
-  mutate(trypDB_link = ifelse(grepl("LdCL", gene_id), paste0("https://tritrypdb.org/tritrypdb/app/record/gene/", gene_id), NA)) %>%
-  left_join(seuratObj[["RNA"]]@meta.data, by = "seurat_id", keep =  FALSE)
+    as.data.frame() %>%
+    mutate(gene_id = seurat_id) %>%
+    mutate(gene_id = gsub("LdCL-", "LdCL_", gene_id)) %>%
+    mutate(gene_id = gsub("LdBPK-", "LdBPK_", gene_id)) %>%
+    mutate(gene_id = gsub("-t42-1", "", gene_id)) %>%
+    mutate(trypDB_link = ifelse(grepl("LdCL", gene_id), paste0("https://tritrypdb.org/tritrypdb/app/record/gene/", gene_id), NA)) %>%
+    left_join(seuratObj[["RNA"]]@meta.data, by = "seurat_id", keep =  FALSE)
   return(x)
 })
 
+##export the tables to excel files####
+openxlsx::write.xlsx(marker_genes$common_markers, file = paste0(out_dir, "/common_morphotype_markers.xlsx"), overwrite = TRUE)
+marker_genes$species_markers %>%
+  filter(species == "L. donovani" & is_exclusive) %>%
+  openxlsx::write.xlsx(file = paste0(out_dir, "/L_donovani_exclusive_morphotype_markers.xlsx"), overwrite = TRUE)
+
+marker_genes$species_markers %>%
+  filter(species == "L. major" & is_exclusive) %>%
+  openxlsx::write.xlsx(file = paste0(out_dir, "/L_major_exclusive_morphotype_markers.xlsx"), overwrite = TRUE)
+
+
+
+
+#check how many common and how many species specfic there are
 to_plot <- marker_genes$species_markers %>%
-  select(species, integration_morphotype, seurat_id, avg_log2FC) %>%
+  select(species, integration_morphotype, seurat_id, avg_log2FC, is_common) %>%
   pivot_wider(names_from = species, values_from = avg_log2FC) %>%
   mutate(`L. donovani` = ifelse(is.na( `L. donovani`), 0,  `L. donovani`)) %>%
   mutate(`L. major` = ifelse(is.na( `L. major`), 0,  `L. major`)) %>%
-  mutate(present_in_both = `L. donovani` != 0 & `L. major` != 0) %>%
-  left_join(
-    marker_genes$common_markers %>%
-      mutate(present_in_conserved_df = TRUE) %>%
-      select(seurat_id, integration_morphotype, present_in_conserved_df),
-    by = c("integration_morphotype", "seurat_id")
-  ) %>%
-  mutate(present_in_conserved_df = !is.na(present_in_conserved_df))
+  rowwise() %>%
+  mutate(both_express = `L. donovani` != 0 & `L. major` != 0)
 
-axis_limits <- c(0, ceiling(max(c(to_plot$`L. major`, to_plot$`L. donovani`))))
+#visualize it
 to_plot %>%
-  ggplot(aes(x = `L. donovani`, y = `L. major`, color = present_in_conserved_df))+
+  ggplot(aes(x = `L. donovani`, y = `L. major`, color = is_common))+
   geom_point()+
-  geom_smooth(data = filter(to_plot, present_in_both), method = "lm", color = "blue", se = FALSE)+
-  scale_x_continuous()+
-  scale_x_continuous()+
+  geom_smooth(data = filter(to_plot, is_common), method = "lm", color = "blue", se = FALSE)+
+  scale_x_continuous(transform = "log10")+
+  scale_y_continuous(transform = "log10")+
   facet_wrap(vars(integration_morphotype), scales = "free")
 
-
-#define common and exclusive markers
-marker_genes$species_markers
 
 
 #plot violing with morphotype modules####
