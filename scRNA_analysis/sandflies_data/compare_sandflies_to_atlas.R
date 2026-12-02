@@ -221,6 +221,8 @@ marker_genes <- lapply(marker_genes, function(x){
 
 ##export the tables to excel files####
 openxlsx::write.xlsx(marker_genes$common_markers, file = paste0(out_dir, "/common_morphotype_markers.xlsx"), overwrite = TRUE)
+openxlsx::write.xlsx(marker_genes$species_markers, file = paste0(out_dir, "/morphotype_markers_per_species.xlsx"), overwrite = TRUE)
+
 marker_genes$species_markers %>%
   filter(species == "L. donovani" & is_exclusive) %>%
   openxlsx::write.xlsx(file = paste0(out_dir, "/L_donovani_exclusive_morphotype_markers.xlsx"), overwrite = TRUE)
@@ -228,3 +230,34 @@ marker_genes$species_markers %>%
 marker_genes$species_markers %>%
   filter(species == "L. major" & is_exclusive) %>%
   openxlsx::write.xlsx(file = paste0(out_dir, "/L_major_exclusive_morphotype_markers.xlsx"), overwrite = TRUE)
+
+#save the seuratObj
+saveRDS(object = seuratObj, file = paste0(out_dir, "/Ld_Lmj_integrated.rds"))
+
+#keep only the metadata
+integration_metadata <- seuratObj@meta.data %>%
+  rownames_to_column("rowname") %>%
+  filter(species == "L. donovani") %>%
+  select(rowname, integration_cluster, integration_morphotype)
+
+#append metadata to sandfly seuratObj
+seuratObj <- readRDS(seurat_obj_paths$Ld_obj)
+
+if(any(grepl("integration_", colnames(seuratObj@meta.data)))){
+  seuratObj@meta.data <- seuratObj@meta.data %>%
+    select(-contains("integration_"))
+}
+
+
+seuratObj@meta.data <- seuratObj@meta.data %>%
+  rownames_to_column("rowname") %>%
+  left_join(integration_metadata, by = "rowname", keep = FALSE) %>%
+  column_to_rownames("rowname")
+
+seuratObj@misc$colors$integration_morphotypes <- morphotype_colors
+
+saveRDS(seuratObj, seurat_obj_paths$Ld_obj)
+
+#check the new anotation####
+DimPlot(seuratObj, group.by = c("seurat_clusters", "integration_morphotype"), cols = c(seuratObj@misc$colors$seurat_clusters, seuratObj@misc$colors$integration_morphotype))
+

@@ -30,3 +30,5 @@ cell_cycle_colors <- c(
   non_cycling = "#a9a9a8"
 )
 
+#species colors
+species_colors <- create_colors(c("L. donovani", "L. major"), palette = "colorblind friendly")
