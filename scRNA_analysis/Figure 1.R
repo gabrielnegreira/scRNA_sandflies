@@ -23,34 +23,31 @@ conflict_prefer("unname", "base")
 conflict_prefer("crossing", "tidyr")
 
 #get the seurat object
-seuratObj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds")
+Ld_obj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds")
+Ld_integrated <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/Ld_Lmj_integrated.rds")
 
 #update colors
-seuratObj@misc$colors$integration_morphotype <- morphotype_colors
-seuratObj@misc$colors$pbm_day <- pbm_day_colors
-seuratObj@misc$colors$seurat_clusters <- seurat_cluster_colors
-
-#temporary: choose a different resolution:
-#resolution_to_use <- 0.4
-#seuratObj <- FindClusters(seuratObj, resolution = resolution_to_use)
+Ld_obj@misc$colors$integration_morphotype <- morphotype_colors
+Ld_obj@misc$colors$pbm_day <- pbm_day_colors
+Ld_obj@misc$colors$seurat_clusters <- seurat_cluster_colors
 
 #get cluster markers
-#cluster_markers <- xlsx::read.xlsx(paste0("../outputs/scRNA/sandflies_analysis/testing_different_resolutions/SCT_snn_res.", resolution_to_use, "_markers.xlsx"), sheetIndex = 1) %>%
-cluster_markers <- xlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/Heatmaps/seurat_clusters_markers.xlsx", sheetIndex = 1) %>%
+#cluster_markers <- openxlsx::read.xlsx(paste0("../outputs/scRNA/sandflies_analysis/testing_different_resolutions/SCT_snn_res.", resolution_to_use, "_markers.xlsx")) %>%
+cluster_markers <- openxlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/Heatmaps/seurat_clusters_markers.xlsx") %>%
   mutate(feature_id = gsub("_", "-", seurat_id))
 
 #plot cluster umap####
 umaps <- list()
-umaps[[1]] <- DimPlot(seuratObj, group.by = "pbm_day", cols = seuratObj@misc$colors$pbm_day, label = TRUE) + 
+umaps[[1]] <- DimPlot(Ld_obj, group.by = "pbm_day", cols = Ld_obj@misc$colors$pbm_day, label = TRUE) + 
   ggtitle("Clusters") +
   theme(legend.position = "top")
 
 #plot umap per day####
-to_plot <- Embeddings(seuratObj, reduction = "umap") %>%
+to_plot <- Embeddings(Ld_obj, reduction = "umap") %>%
   as.data.frame() %>%
   rownames_to_column("cell") %>%
   left_join(
-    seuratObj@meta.data %>%
+    Ld_obj@meta.data %>%
       rownames_to_column("cell")
     , by = "cell")
 
@@ -80,13 +77,13 @@ umap_per_day <- ggplot(to_plot, aes(x = umap_1, y = umap_2, color = seurat_clust
   geom_text(data = labels_df, aes(label = label), color = "black", size = 3)+
   geom_vline(xintercept = x_sep, linetype = "dashed",color = "grey40",linewidth = 0.3) +
   facet_wrap(vars(pbm_day), nrow = 1) + 
-  scale_color_manual(values = seuratObj@misc$colors$seurat_clusters)+
+  scale_color_manual(values = Ld_obj@misc$colors$seurat_clusters)+
   guides(name = "Cluster", color = "none")+
   theme_void()+
   theme(legend.spacing.y = grid::unit(0, "cm"), legend.key.height = grid::unit(0.25, "cm"))
 
 #plot clusters per day####
-clusters_per_day <- seuratObj@meta.data %>%
+clusters_per_day <- Ld_obj@meta.data %>%
   select(pbm_day, seurat_clusters)%>%
   group_by(pbm_day, seurat_clusters)%>%
   summarise(ncells = n(), .groups = "drop") %>%
@@ -98,24 +95,24 @@ clusters_per_day <- seuratObj@meta.data %>%
   ggplot(aes(x = pbm_day, alluvium = seurat_clusters, stratum = seurat_clusters, y = percent, fill = seurat_clusters, label = percent_text))+
   geom_alluvium(alpha = 0.8, decreasing = FALSE)+geom_text_repel(stat = "stratum", decreasing = FALSE, direction = "y", nudge_x = 0.1)+
   labs(fill = "Cluster", x = NULL, y = "Percentage")+
-  scale_fill_manual(values = seuratObj@misc$colors$seurat_clusters)+
+  scale_fill_manual(values = Ld_obj@misc$colors$seurat_clusters)+
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
 #plot cluster marker genes####
 features_to_plot <- cluster_markers %>%
-  mutate(cluster = factor(cluster, levels = levels(seuratObj@meta.data$seurat_clusters))) %>%
+  mutate(cluster = factor(cluster, levels = levels(Ld_obj@meta.data$seurat_clusters))) %>%
   group_by(cluster) %>%
   slice_max(order_by = avg_log2FC, n = 20) %>%
   pull(feature_id)
 
-feature_labels <- seuratObj[["RNA"]]@meta.data %>%
+feature_labels <- Ld_obj[["RNA"]]@meta.data %>%
   select(seurat_id, cellranger_name) 
 
 cluster_markers_plot <- DoHeatmap_plus(
-  seuratObj = seuratObj,
+  Ld_obj = Ld_obj,
   features = unique(features_to_plot),
-  group.by = c("seurat_clusters", "pbm_day"),
-  group.colors = seuratObj@misc$colors,
+  group.by = c("seurat_clusters", "pbm_day", "integration_morphotype"),
+  group.colors = Ld_obj@misc$colors,
   feature_labels = feature_labels,
   feature_label_size = 4,
   feature_labels_max_char = 50
@@ -125,11 +122,11 @@ cluster_markers_plot <- DoHeatmap_plus(
 #plot sherp violin####
 
 #plot sherp ordered by expression
-sherp_id <- seuratObj[["RNA"]]@meta.data %>%
+sherp_id <- Ld_obj[["RNA"]]@meta.data %>%
   filter(grepl("sherp", cellranger_name)) %>%
   rownames()
 
-to_plot <- FetchData(seuratObj, c(sherp_id, "seurat_clusters"), assay = "RNA") %>%
+to_plot <- FetchData(Ld_obj, c(sherp_id, "seurat_clusters"), assay = "RNA") %>%
   rownames_to_column("cell") %>%
   pivot_longer(cols = -c(cell, seurat_clusters), names_to = "feature", values_to = "expression")
 
@@ -147,7 +144,7 @@ sherp_violin <- to_plot %>%
   ggplot(aes(x = seurat_clusters, y = expression, fill = seurat_clusters))+
   geom_violin(scale = "width")+
   geom_jitter(size = 0.0001, show.legend = FALSE)+
-  scale_fill_manual(values = seuratObj@misc$colors$seurat_clusters, name = NULL)+
+  scale_fill_manual(values = Ld_obj@misc$colors$seurat_clusters, name = NULL)+
   ggtitle(paste0("SHERP (", sherp_id, ")"))+
   cowplot::theme_cowplot()
 
@@ -179,12 +176,12 @@ plot_list <- list()
 for(Cluster in unique(markers_to_plot$cluster)){
   markers_subset <- filter(markers_to_plot, cluster == Cluster)
   
-  to_plot <- FetchData(seuratObj, vars = c(unique(markers_subset$seurat_id), "seurat_clusters", "integration_morphotype"), assay = "RNA", layer = "data") %>%
+  to_plot <- FetchData(Ld_obj, vars = c(unique(markers_subset$seurat_id), "seurat_clusters", "integration_morphotype"), assay = "RNA", layer = "data") %>%
     as.data.frame() %>%
     rownames_to_column("cell") %>%
     pivot_longer(cols = contains("Ld"), names_to = "seurat_id", values_to = "expression") %>%
     left_join(
-      seuratObj[["RNA"]]@meta.data %>%
+      Ld_obj[["RNA"]]@meta.data %>%
         select(seurat_id, cellranger_name)
       , by = "seurat_id"
     )
@@ -197,7 +194,7 @@ for(Cluster in unique(markers_to_plot$cluster)){
     #geom_jitter(size = 0.00001) +
     ggtitle(paste("Markers of", Cluster)) +
     labs(fill = "cluster")+
-    scale_fill_manual(values = seuratObj@misc$colors$seurat_clusters)+
+    scale_fill_manual(values = Ld_obj@misc$colors$seurat_clusters)+
     facet_wrap(vars(cellranger_name))
 }
 
@@ -221,17 +218,17 @@ Lmj_modules <- Lmj_markers %>%
   summarise(seurat_ids = list(seurat_id)) %>%
   deframe()
 
-seuratObj <- AddModuleScore(
-  seuratObj, 
+Ld_obj <- AddModuleScore(
+  Ld_obj, 
   assay = "RNA",
   features = Lmj_modules, 
   name = paste0("module_", names(Lmj_modules))
 )
 
-features_to_plot <- colnames(seuratObj@meta.data)
+features_to_plot <- colnames(Ld_obj@meta.data)
 features_to_plot <- grep("module_", features_to_plot, value = TRUE)
 
-scCustomize::FeaturePlot_scCustom(seuratObj, features = features_to_plot, na_cutoff = 0.5)
+scCustomize::FeaturePlot_scCustom(Ld_obj, features = features_to_plot, na_cutoff = 0.5)
 
 #format the umap plots
 umaps <- lapply(umaps, function(x){

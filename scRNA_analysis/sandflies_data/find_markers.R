@@ -30,7 +30,7 @@ seuratObj_path <- "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed
 out_dir <- "../outputs/scRNA/sandflies_analysis/Heatmaps/"
 
 ##set parameters####
-categories_to_group <- c("seurat_clusters", "assigned_morphotype", "atlas.stages.ident")
+categories_to_group <- c("seurat_clusters", "integration_morphotype")
 
 ##fix issues with memory limit####
 library(future)
@@ -70,7 +70,7 @@ for(Category in categories_to_group){
     left_join(seuratObj[["RNA"]]@meta.data, by = "seurat_id", keep =  FALSE)
   
   #save excel file with marker_genes
-  xlsx::write.xlsx(marker_genes, paste0(out_dir, "/", Category, "_markers.xlsx"))
+  openxlsx::write.xlsx(marker_genes, paste0(out_dir, "/", Category, "_markers.xlsx"))
   
   genes_to_plot <- marker_genes %>%
     group_by(cluster) %>%

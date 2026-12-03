@@ -27,25 +27,16 @@ conflict_prefer("rowSds", "MatrixGenerics")
 
 #set paths####
 seurat_obj_paths <- list(
-  Ld_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed_backup.rds",
-  Lmj_obj = "../inputs/scRNA/seurat_objects/Lmj_Atlas.rds"
+  sandfly_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds",
+  culture_obj = "../inputs/scRNA/seurat_objects/culture_data/culture_processed.rds"
 )
-out_dir <- "../outputs/scRNA/sandflies_analysis/integraged_with_atlas/"
-
-conversion_table <- read_tsv("../inputs/reference_genome/Ld_sandfly_to_Lmj_one_to_one.tsv")
-ids_conversion <- conversion_table %>%
-  rename(Ld_id = seurat_id) %>%
-  select(Lmj_ortholog, Ld_id) %>% 
-  deframe()
+out_dir <- "../outputs/scRNA/culture_analysis/integraged_with_sandflies/"
 
 #create output directory if needed####
 dir.create(out_dir, showWarnings = FALSE)
 
 #get objects####
 seurat_list <- lapply(seurat_obj_paths, readRDS)
-
-#remove cluster 9 from L. donovani####
-seurat_list$Ld_obj <- subset(seurat_list$Ld_obj, seurat_clusters != "9")
 
 #get count matrices####
 counts_list <- lapply(seurat_list, function(x){
@@ -60,22 +51,17 @@ meta_list <- lapply(seurat_list, function(x){
 })
 
 #get feature metadata 
-feature_meta <- seurat_list$Ld_obj[["RNA"]]@meta.data
+feature_meta <- seurat_list$sandfly_obj[["RNA"]]@meta.data
 
-#specify the species in the metadatas####
-meta_list$Ld_obj$species <- "L. donovani"
-meta_list$Lmj_obj$species <- "L. major"
+#specify the condition in the metadatas####
+meta_list$sandfly_obj$experiment <- "sandflies"
+meta_list$culture_obj$experiment <- "culture"
 
 #specify the original clusters####
 meta_list <- lapply(meta_list, function(x){
   x$original_cluster <- x$seurat_clusters
   return(x)
 })
-
-#replace L.major ids for L. donovani orthologs####
-counts_list$Lmj_obj <- counts_list$Lmj_obj[rownames(counts_list$Lmj_obj) %in% names(ids_conversion),]
-counts_list$Ld_obj <- counts_list$Ld_obj[rownames(counts_list$Ld_obj) %in% ids_conversion,]
-rownames(counts_list$Lmj_obj) <- ids_conversion[rownames(counts_list$Lmj_obj)]
 
 #now create new seurat objects####
 ##this also ensures both objects are on the same seurat version####
@@ -110,11 +96,11 @@ seuratObj[["RNA"]] <- ScaleData(seuratObj[["RNA"]])
 
 ##choose a resolution####
 clustree(seuratObj)
-seuratObj$integration_cluster <- seuratObj$SCT_snn_res.0.45
+seuratObj$integration_cluster <- seuratObj$SCT_snn_res.0.4
 Idents(seuratObj) <- "integration_cluster"
 
 ##quick check on how clusters align with morphotypes
-DimPlot(seuratObj, group.by = c("integration_cluster", "stages.ident"), split.by = "species")
+DimPlot(seuratObj, group.by = c("integration_cluster", "stages.ident"), split.by = "experiment")
 
 #now we assign a cluster to a morphotype based on the Lmj reference annotation
 clusters_morphotypes <- seuratObj@meta.data %>%
