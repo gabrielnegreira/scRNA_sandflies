@@ -256,8 +256,69 @@ seuratObj@meta.data <- seuratObj@meta.data %>%
 
 seuratObj@misc$colors$integration_morphotypes <- morphotype_colors
 
+#now we attempt to split clusters with multiple morphotypes####
+
+####get a table with the most frequent morphotype for each cluster
+morpho_table <- seuratObj@meta.data %>%
+  group_by(seurat_clusters, integration_morphotype) %>%
+  summarise(n_cells = n()) %>%
+  group_by(seurat_clusters) %>%
+  mutate(n_cells_total = sum(n_cells)) %>%
+  mutate(prop = n_cells/n_cells_total) %>%
+  filter(prop == max(prop)) 
+
+####since some clusters are mixture, we will find subclusters for them
+#####first, define which clusters are mixed
+mix_clusters <- morpho_table %>%
+  filter(prop < 0.7) %>% #so any cluster where at least 30% of the cells were assigned a different morphotype is considered a mixed cluster
+  pull("seurat_clusters") %>%
+  as.character()
+
+##### then for each mixed cluster, find subclusters
+for(Cluster in mix_clusters){
+  seuratObj <- FindSubCluster(seuratObj, cluster = Cluster, graph.name = paste0(DefaultAssay(seuratObj),"_snn"), subcluster.name = paste0("subcluster_of_", Cluster), resolution = 0.4)
+}
+
+##### combine the results into a single column
+cluster_cols <- grep("subcluster_of", colnames(seuratObj@meta.data), value = TRUE)
+cluster_table <- seuratObj@meta.data[,cluster_cols, drop = FALSE]
+seuratObj@meta.data$subcluster <- apply(cluster_table, 1, function(x){
+  x <- as.character(x)
+  counts <- table(x)
+  
+  if(length(counts) == 1){
+    x <- x[1]
+  }else{
+    x <- names(counts)[counts == 1][1]
+  }
+  return(x)
+})
+
+####Now reassigned morphotypes
+seuratObj@meta.data <- seuratObj@meta.data %>%
+  rownames_to_column("rowname") %>%
+  select(-contains("assigned_morphotype")) %>%
+  left_join(
+    seuratObj@meta.data %>%
+      group_by(seurat_clusters, subcluster, integration_morphotype) %>%
+      summarise(n_cells = n()) %>%
+      group_by(seurat_clusters) %>%
+      group_by(seurat_clusters, subcluster) %>%
+      filter(n_cells == max(n_cells)) %>%
+      rename(assigned_morphotype = integration_morphotype) %>%
+      group_by(subcluster) %>%
+      filter(assigned_morphotype == assigned_morphotype[1]) %>% #in case of ties just chose one
+      ungroup() %>%
+      select(subcluster, assigned_morphotype) 
+    , by = "subcluster"
+  ) %>%
+  column_to_rownames("rowname")
+
+#set factor level for annotations####
+seuratObj@meta.data$assigned_morphotype <- factor(seuratObj@meta.data$assigned_morphotype, levels = names(morphotype_colors))
+
 saveRDS(seuratObj, seurat_obj_paths$Ld_obj)
 
 #check the new anotation####
-DimPlot(seuratObj, group.by = c("seurat_clusters", "integration_morphotype"), cols = c(seuratObj@misc$colors$seurat_clusters, seuratObj@misc$colors$integration_morphotype))
+DimPlot(seuratObj, group.by = c("seurat_clusters", "integration_morphotype", "assigned_morphotype"), cols = c(seuratObj@misc$colors$seurat_clusters, seuratObj@misc$colors$integration_morphotype))
 

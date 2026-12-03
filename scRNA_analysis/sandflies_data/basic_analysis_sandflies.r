@@ -32,7 +32,7 @@ Ld_to_Lmj <- read_tsv(Lmj_to_Ld_sandflies)
 dirs <- list.dirs(cellranger_outs_path, recursive = FALSE)
 
 #set parameters####
-pca_dims <- 1:14
+pca_dims <- 1:30
 
 #create output dir
 dir.create(paste0(out_dir, "/UMAPS"), showWarnings = FALSE, recursive = TRUE)

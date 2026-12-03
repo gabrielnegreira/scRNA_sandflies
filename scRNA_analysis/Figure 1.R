@@ -30,11 +30,16 @@ Ld_integrated <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/Ld_Lmj_int
 Ld_obj@misc$colors$integration_morphotype <- morphotype_colors
 Ld_obj@misc$colors$pbm_day <- pbm_day_colors
 Ld_obj@misc$colors$seurat_clusters <- seurat_cluster_colors
+Ld_integrated@misc$colors$integration_morphotype <- morphotype_colors
+Ld_integrated@misc$colors$pbm_day <- pbm_day_colors
+Ld_integrated@misc$colors$seurat_clusters <- seurat_cluster_colors
 
 #get cluster markers
 #cluster_markers <- openxlsx::read.xlsx(paste0("../outputs/scRNA/sandflies_analysis/testing_different_resolutions/SCT_snn_res.", resolution_to_use, "_markers.xlsx")) %>%
 cluster_markers <- openxlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/Heatmaps/seurat_clusters_markers.xlsx") %>%
   mutate(feature_id = gsub("_", "-", seurat_id))
+
+Ld_exclusive_markers <- openxlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/integraged_with_atlas/L_donovani_exclusive_morphotype_markers.xlsx")
 
 #plot cluster umap####
 umaps <- list()
@@ -97,6 +102,35 @@ clusters_per_day <- Ld_obj@meta.data %>%
   labs(fill = "Cluster", x = NULL, y = "Percentage")+
   scale_fill_manual(values = Ld_obj@misc$colors$seurat_clusters)+
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+#plot integration umap####
+umaps[[2]] <- DimPlot(Ld_integrated, split.by = "species", group.by = "integration_morphotype", cols = Ld_integrated@misc$colors$integration_morphotype)
+
+#plot how that translate into morphotypes####
+umaps[[3]] <- DimPlot(Ld_obj, group.by = c("integration_morphotype", "assigned_morphotype", "atlas.stages.ident"), cols = Ld_obj@misc$colors$integrated_morphotypes, ncol = 1)
+
+#plot cluster to morphotype columns#####
+seuratObj@meta.data %>%
+  mutate(integration_morphotype = assigned_morphotype) %>%
+  group_by(pbm_day, seurat_clusters, integration_morphotype) %>%
+  summarise(n_cells = n()) %>%
+  ggplot(aes(x = seurat_clusters, y = n_cells, fill = integration_morphotype))+
+  geom_col()+
+  scale_fill_manual(values = seuratObj@misc$colors$integration_morphotype)
+
+#check which clusters expresse the L.donovani exclusive markers
+markers_list <- Ld_exclusive_markers %>%
+  group_by(integration_morphotype) %>%
+  arrange(desc(avg_log2FC)) %>%
+  slice_head(n = 10) %>%
+  select(integration_morphotype, seurat_id) %>%
+  summarise(features = list(seurat_id)) %>%
+  deframe()
+
+seuratObj <- AddModuleScore(seuratObj, markers_list, name = paste0("module_", names(markers_list)))
+features_to_plot <- grep("module_", colnames(seuratObj@meta.data), value = TRUE)
+
+VlnPlot(seuratObj, features = features_to_plot, group.by = "seurat_clusters", cols = seuratObj@misc$colors$seurat_clusters, pt.size = 0)
 
 #plot cluster marker genes####
 features_to_plot <- cluster_markers %>%
