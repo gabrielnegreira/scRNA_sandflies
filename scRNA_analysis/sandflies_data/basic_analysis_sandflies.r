@@ -48,7 +48,7 @@ for(dir in dirs){
   objects[[library]] <- CreateSeuratObject(counts, min.cells = 2, min.features = 200, project = library)
   
   #create metadata for features
-  ##get the gene names set in cellranger (thus, from the genome annotation)
+  ##get the gene names set in cellranger (thus, from the genome annotation)####
   cellranger_names <- Read10X(paste0(dir, "/filtered_feature_bc_matrix"), gene.column = 2) %>%
     rownames()
   
@@ -195,19 +195,3 @@ ggsave(paste0(out_dir, "/UMAPS/UMAPs.pdf"), final_plot, height = 5 * length(plot
 
 #save the object to disk####
 saveRDS(seuratObj, file = out_seurat_path)
-
-
-#quick test
-seuratObj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed_backup.rds")
-doublets <- read_tsv("../outputs/scRNA/sandflies_analysis/cells_metadata_before_removal.tsv")
-
-doublets <- doublets %>%
-  mutate(rowname = paste0(library, "_", barcode)) %>%
-  select(rowname, contains("scDblFinder."))
-
-seuratObj@meta.data <- seuratObj@meta.data %>%
-  rownames_to_column("rowname") %>%
-  left_join(doublets, by = "rowname") %>%
-  column_to_rownames("rowname")
-
-DimPlot(seuratObj, group.by = c("seurat_clusters", "scDblFinder.class"))
