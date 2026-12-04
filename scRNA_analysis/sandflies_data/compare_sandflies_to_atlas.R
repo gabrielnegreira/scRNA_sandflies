@@ -27,7 +27,7 @@ conflict_prefer("rowSds", "MatrixGenerics")
 
 #set paths####
 seurat_obj_paths <- list(
-  Ld_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed_backup.rds",
+  Ld_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds",
   Lmj_obj = "../inputs/scRNA/seurat_objects/Lmj_Atlas.rds"
 )
 out_dir <- "../outputs/scRNA/sandflies_analysis/integraged_with_atlas/"

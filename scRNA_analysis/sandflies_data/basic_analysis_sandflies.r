@@ -150,12 +150,13 @@ seuratObj <- merge(objects[[1]], objects[(c(2:length(objects)))], add.cell.ids =
 seuratObj <- JoinLayers(seuratObj)
 seuratObj <- SCTransform(seuratObj, vars.to.regress = "percent_mito", return.only.var.genes = FALSE, seed.use = 1448145)
 seuratObj <- RunPCA(seuratObj, verbose = FALSE, seed.use = 42)
+ElbowPlot(seuratObj, ndims = 50)
 seuratObj <- FindNeighbors(seuratObj, dims = pca_dims, nn.method = "annoy")
 seuratObj <- FindClusters(seuratObj, resolution = seq(0, 1, by = 0.05), random.seed = 0, n.start = 100, n.iter = 100) #to have alternative resolutions if needed
 seuratObj <- RunUMAP(seuratObj, dims = pca_dims, seed.use = 42)
 
 #choose a resolution for downstream analysis
-seuratObj@meta.data$seurat_clusters <- seuratObj@meta.data$SCT_snn_res.0.4
+seuratObj@meta.data$seurat_clusters <- seuratObj@meta.data$SCT_snn_res.0.45
 Idents(seuratObj) <- "seurat_clusters"
 DimPlot(seuratObj)
 
