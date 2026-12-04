@@ -106,17 +106,14 @@ clusters_per_day <- Ld_obj@meta.data %>%
 #plot integration umap####
 umaps[[2]] <- DimPlot(Ld_integrated, split.by = "species", group.by = "integration_morphotype", cols = Ld_integrated@misc$colors$integration_morphotype)
 
-#plot how that translate into morphotypes####
-umaps[[3]] <- DimPlot(Ld_obj, group.by = c("integration_morphotype", "assigned_morphotype", "atlas.stages.ident"), cols = Ld_obj@misc$colors$integrated_morphotypes, ncol = 1)
-
 #plot cluster to morphotype columns#####
-seuratObj@meta.data %>%
-  mutate(integration_morphotype = assigned_morphotype) %>%
+Ld_obj@meta.data %>%
+  #mutate(integration_morphotype = assigned_morphotype) %>%
   group_by(pbm_day, seurat_clusters, integration_morphotype) %>%
   summarise(n_cells = n()) %>%
   ggplot(aes(x = seurat_clusters, y = n_cells, fill = integration_morphotype))+
   geom_col()+
-  scale_fill_manual(values = seuratObj@misc$colors$integration_morphotype)
+  scale_fill_manual(values = Ld_obj@misc$colors$integration_morphotype)
 
 #check which clusters expresse the L.donovani exclusive markers
 markers_list <- Ld_exclusive_markers %>%
@@ -127,10 +124,10 @@ markers_list <- Ld_exclusive_markers %>%
   summarise(features = list(seurat_id)) %>%
   deframe()
 
-seuratObj <- AddModuleScore(seuratObj, markers_list, name = paste0("module_", names(markers_list)))
-features_to_plot <- grep("module_", colnames(seuratObj@meta.data), value = TRUE)
+Ld_obj <- AddModuleScore(Ld_obj, markers_list, name = paste0("module_", names(markers_list)))
+features_to_plot <- grep("module_", colnames(Ld_obj@meta.data), value = TRUE)
 
-VlnPlot(seuratObj, features = features_to_plot, group.by = "seurat_clusters", cols = seuratObj@misc$colors$seurat_clusters, pt.size = 0)
+VlnPlot(Ld_obj, features = features_to_plot, group.by = "seurat_clusters", cols = Ld_obj@misc$colors$seurat_clusters, pt.size = 0)
 
 #plot cluster marker genes####
 features_to_plot <- cluster_markers %>%
@@ -143,7 +140,7 @@ feature_labels <- Ld_obj[["RNA"]]@meta.data %>%
   select(seurat_id, cellranger_name) 
 
 cluster_markers_plot <- DoHeatmap_plus(
-  Ld_obj = Ld_obj,
+  seuratObj = Ld_obj,
   features = unique(features_to_plot),
   group.by = c("seurat_clusters", "pbm_day", "integration_morphotype"),
   group.colors = Ld_obj@misc$colors,
@@ -166,7 +163,9 @@ to_plot <- FetchData(Ld_obj, c(sherp_id, "seurat_clusters"), assay = "RNA") %>%
 
 cluster_order <- to_plot %>%
   group_by(seurat_clusters, feature) %>%
-  summarise(mean_expression = mean(expression[which(expression != 0)])) %>%
+  mutate(expression = ifelse(expression == 0, NA, expression)) %>%
+  summarise(mean_expression = mean(expression, na.rm = TRUE), n_cells = n(), n_cells_express = sum(!is.na(expression))) %>%
+  mutate(prop_express = n_cells_express / n_cells) %>%
   arrange(mean_expression) %>%
   pull(seurat_clusters) %>%
   as.character()
@@ -182,7 +181,7 @@ sherp_violin <- to_plot %>%
   ggtitle(paste0("SHERP (", sherp_id, ")"))+
   cowplot::theme_cowplot()
 
-
+sherp_violin
 #temporary: plot top 10 markers from Catta-Preta et al 2024####
 ##get the markers table
 Lmj_markers <- read_tsv("../inputs/external_data/markers_from_Lmj_atlas_formatted.tsv")

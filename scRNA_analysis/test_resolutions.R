@@ -119,6 +119,22 @@ for(Resolution in resolutions){
 final_plot <- align_plots(!!!plot_list, ncol = 1)
 ggsave(paste0(out_dir, "/umaps_clusters_per_pbm.png"), plot = final_plot, width = 4 , height = length(final_plot) * 12, scale = 3, limitsize = FALSE)
 
+#check how morphotypes map to clusters at different resolutions
+if("integration_morphotype" %in% colnames(seuratObj@meta.data)){
+  plot <- seuratObj@meta.data %>%
+    select(integration_morphotype, all_of(resolutions)) %>%
+    pivot_longer(cols = -integration_morphotype, names_to = "resolution", values_to = "seurat_clusters") %>%
+    group_by(integration_morphotype, resolution, seurat_clusters) %>%
+    summarise(n_cells = n()) %>%
+    ggplot(aes(x = seurat_clusters, y = n_cells, fill = integration_morphotype))+
+    geom_col()+
+    scale_fill_manual(values = seuratObj@misc$colors$integration_morphotype)+
+    facet_wrap(vars(resolution), scales = "free_y")
+
+  ggsave(paste0(out_dir, "/clusters_vs_morphotypes.png"), plot = plot, scale = 3)  
+}
+  
+
 #now plot heatmaps####
 #check marker genes####
 for(Resolution in resolutions[2:length(resolutions)]){

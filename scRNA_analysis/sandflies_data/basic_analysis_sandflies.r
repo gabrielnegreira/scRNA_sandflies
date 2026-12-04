@@ -156,7 +156,7 @@ seuratObj <- FindClusters(seuratObj, resolution = seq(0, 1, by = 0.05), random.s
 seuratObj <- RunUMAP(seuratObj, dims = pca_dims, seed.use = 42)
 
 #choose a resolution for downstream analysis
-seuratObj@meta.data$seurat_clusters <- seuratObj@meta.data$SCT_snn_res.0.45
+seuratObj@meta.data$seurat_clusters <- seuratObj@meta.data$SCT_snn_res.0.6
 Idents(seuratObj) <- "seurat_clusters"
 DimPlot(seuratObj)
 

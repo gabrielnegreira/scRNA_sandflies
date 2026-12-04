@@ -27,7 +27,7 @@ conflict_prefer("rowSds", "MatrixGenerics")
 
 #set paths####
 seurat_obj_paths <- list(
-  sandfly_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds",
+  sandfly_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed_backup.rds",
   culture_obj = "../inputs/scRNA/seurat_objects/culture_data/culture_processed.rds"
 )
 out_dir <- "../outputs/scRNA/culture_analysis/integraged_with_sandflies/"
@@ -104,13 +104,13 @@ DimPlot(seuratObj, group.by = c("integration_cluster", "stages.ident"), split.by
 
 #now we assign a cluster to a morphotype based on the Lmj reference annotation
 clusters_morphotypes <- seuratObj@meta.data %>%
-  filter(species == "L. major") %>%
-  group_by(integration_cluster, stages.ident) %>%
+  filter(experiment == "sandflies") %>%
+  group_by(integration_cluster, integration_morphotype) %>%
   summarise(n_cells = n()) %>%
   group_by(integration_cluster) %>%
   filter(n_cells == max(n_cells)) %>%
   filter(row_number() == 1) %>%
-  mutate(integration_morphotype = stages.ident) %>%
+  #mutate(integration_morphotype = stages.ident) %>%
   #mutate(integration_morphotype = ifelse(integration_cluster == "8", "gamete-like", stages.ident)) %>%
   mutate(integration_morphotype = factor(integration_morphotype, levels = names(morphotype_colors))) %>%
   arrange(integration_morphotype) %>%
@@ -246,4 +246,8 @@ saveRDS(seuratObj, seurat_obj_paths$Ld_obj)
 
 #check the new anotation####
 DimPlot(seuratObj, group.by = c("seurat_clusters", "integration_morphotype"), cols = c(seuratObj@misc$colors$seurat_clusters, seuratObj@misc$colors$integration_morphotype))
+
+#temp
+sandflies_obj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed_backup.rds")
+DimPlot(sandflies_obj, group.by = c("seurat_clusters", "integration_morphotype"), cols = c(sandflies_obj@misc$colors$integration_morphotype, sandflies_obj@misc$colors$seurat_clusters), ncol = 1)
 

@@ -8,7 +8,6 @@ gc()
 library(Seurat)
 library(glmGamPoi)
 library(presto)
-library(MAST)
 library(tidyverse)
 library(conflicted)
 source("git_modules/scRNA_tools/scRNA_functions.R")
@@ -30,7 +29,7 @@ seuratObj_path <- "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed
 out_dir <- "../outputs/scRNA/sandflies_analysis/Heatmaps/"
 
 ##set parameters####
-categories_to_group <- c("seurat_clusters", "integration_morphotype")
+categories_to_group <- c("seurat_clusters", "integration_morphotype", "pbm_day")
 
 ##fix issues with memory limit####
 library(future)
@@ -42,6 +41,11 @@ dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 #actual analysis####
 ##read the seurat object####
 seuratObj <- readRDS(file = seuratObj_path)
+
+seuratObj@meta.data <- seuratObj@meta.data %>%
+  mutate(integration_morphotype = ifelse(is.na(integration_morphotype), "unassigned", integration_morphotype))
+
+seuratObj@misc$colors$integration_morphotypes[["unassigned"]] <- "grey"
 
 #prepare SCT markers
 seuratObj <- PrepSCTFindMarkers(seuratObj)
@@ -86,7 +90,7 @@ for(Category in categories_to_group){
   plot <- DoHeatmap_plus(seuratObj, 
                          features = genes_to_plot,
                          feature_labels = gene_names,
-                         group.by = c(Category, "pbm_day"),
+                         group.by = unique(c(Category, "pbm_day")),
                          group.colors = seuratObj@misc[["colors"]]
   )
   

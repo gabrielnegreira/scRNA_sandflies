@@ -24,7 +24,7 @@ conflict_prefer("unname", "base")
 conflict_prefer("crossing", "tidyr")
 
 #get the seurat object
-seuratObj <- readRDS("../outputs/scRNA/sandflies_analysis/integraged_with_atlas/Ld_Lmj_integrated.rds")
+seuratObj <- readRDS("../inputs/scRNA/seurat_objects/sandfly_data/Ld_Lmj_integrated.rds")
 
 #get markers
 all_markers <- openxlsx::read.xlsx("../outputs/scRNA/sandflies_analysis/integraged_with_atlas/morphotype_markers_per_species.xlsx")
