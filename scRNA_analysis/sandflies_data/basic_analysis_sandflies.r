@@ -155,11 +155,10 @@ seuratObj <- FindNeighbors(seuratObj, dims = pca_dims, nn.method = "annoy")
 seuratObj <- FindClusters(seuratObj, resolution = seq(0, 1, by = 0.05), random.seed = 0, n.start = 100, n.iter = 100) #to have alternative resolutions if needed
 seuratObj <- RunUMAP(seuratObj, dims = pca_dims, seed.use = 42)
 
-#choose a resolution for downstream analysis
+#choose a resolution for downstream analysis####
 seuratObj@meta.data$seurat_clusters <- seuratObj@meta.data$SCT_snn_res.0.6
 Idents(seuratObj) <- "seurat_clusters"
 DimPlot(seuratObj)
-
 
 #set factor level for annotations####
 seuratObj@meta.data$orig.ident <- factor(seuratObj@meta.data$orig.ident)

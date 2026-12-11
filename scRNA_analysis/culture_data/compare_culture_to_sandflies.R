@@ -13,6 +13,7 @@ library(Seurat)
 library(tidyverse)
 library(Matrix)
 library(conflicted)
+library(harmony)
 library(clustree)
 library(metap)
 library(shadowtext)
@@ -27,7 +28,7 @@ conflict_prefer("rowSds", "MatrixGenerics")
 
 #set paths####
 seurat_obj_paths <- list(
-  sandfly_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed_backup.rds",
+  sandfly_obj = "../inputs/scRNA/seurat_objects/sandfly_data/sandfly_processed.rds",
   culture_obj = "../inputs/scRNA/seurat_objects/culture_data/culture_processed.rds"
 )
 out_dir <- "../outputs/scRNA/culture_analysis/integraged_with_sandflies/"
@@ -87,9 +88,20 @@ seuratObj@meta.data <- seuratObj@meta.data %>%
 #perform the standard workflow####
 seuratObj <- SCTransform(seuratObj, return.only.var.genes = FALSE)
 seuratObj <- RunPCA(seuratObj)
-seuratObj <- IntegrateLayers(seuratObj, normalization.method = "SCT", method = CCAIntegration)
-seuratObj <- RunUMAP(seuratObj, dims = 1:30, reduction = "integrated.dr")
-seuratObj <- FindNeighbors(seuratObj, dims = 1:30, reduction = "integrated.dr")
+seuratObj <- IntegrateLayers(seuratObj, normalization.method = "SCT", method = HarmonyIntegration, new.reduction = "integrated.harmony")
+seuratObj <- IntegrateLayers(seuratObj, normalization.method = "SCT", method = CCAIntegration, new.reduction = "integrated.cca")
+seuratObj <- IntegrateLayers(seuratObj, normalization.method = "SCT", method = RPCAIntegration, new.reduction = "integrated.rpca")
+
+#visualize the different integration methods
+plot_list <- list()
+for(Integration in grep("integrated", seuratObj@reductions, value = TRUE)){
+  umap_name <- paste0(Integration, ".umap")
+  seuratObj <- RunUMAP(seuratObj, dims = 1:30, reduction = Integration, new.reduction = umap_name)
+  plot_list[[Integration]] <- Dimplot(seuratObj, group.by = "experiment", reduction = umap_name)
+}
+
+seuratObj <- RunUMAP(seuratObj, dims = 1:30, reduction = "integrated.rpca")
+seuratObj <- FindNeighbors(seuratObj, dims = 1:30, reduction = "integrated.rpca")
 seuratObj <- FindClusters(seuratObj, resolution = seq(0, 0.5, by = 0.05))
 seuratObj[["RNA"]] <- NormalizeData(seuratObj[["RNA"]]) #useful for plotting later
 seuratObj[["RNA"]] <- ScaleData(seuratObj[["RNA"]])
@@ -100,7 +112,21 @@ seuratObj$integration_cluster <- seuratObj$SCT_snn_res.0.4
 Idents(seuratObj) <- "integration_cluster"
 
 ##quick check on how clusters align with morphotypes
-DimPlot(seuratObj, group.by = c("integration_cluster", "stages.ident"), split.by = "experiment")
+cluster_colors <- seuratObj@meta.data %>%
+  select(contains("cluster")) %>%
+  mutate(across(everything(), as.numeric)) %>%
+  select(where(is.numeric)) %>%
+  unlist() %>%
+  max(na.rm = TRUE)
+
+cluster_colors <- c(0:cluster_colors)
+cluster_colors <- create_colors(cluster_colors)
+
+#check how they integrate
+DimPlot(seuratObj, group.by = "experiment")
+
+DimPlot(seuratObj, group.by = c("integration_morphotype", "original_cluster", "seurat_clusters"), split.by = "experiment", cols = c(morphotype_colors, cluster_colors))
+
 
 #now we assign a cluster to a morphotype based on the Lmj reference annotation
 clusters_morphotypes <- seuratObj@meta.data %>%
